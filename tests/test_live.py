@@ -13,8 +13,8 @@ pytestmark = pytest.mark.skipif(os.environ.get('LIVE') != '1', reason='live CLI 
 
 
 def leaked_probes(since):
-    """Probe processes (ours: `app-server` / `--no-session-persistence`) started after `since` that are still
-    running with a dead parent or with this test as parent. Other programs' probes (T3's) have a live parent."""
+    """Probe processes (this app's: `app-server` / `--no-session-persistence`) started after `since` that are still
+    running with a dead parent or with this test as parent. Other programs' probes (such as T3 Code's) have a live parent."""
     out = subprocess.run(['powershell', '-NoProfile', '-Command',
                           "Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, CommandLine, "
                           "@{n='t';e={[DateTimeOffset]$_.CreationDate | % ToUnixTimeSeconds}} | ConvertTo-Json"],

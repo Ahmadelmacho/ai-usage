@@ -564,7 +564,7 @@ def clock(ts):
     return datetime.fromtimestamp(ts).strftime('%I:%M %p').lstrip('0')
 
 
-STALE_SECS = 120  # numbers older than this show their own time ("numbers from 7:29 PM") instead of "checked"
+STALE_SECS = 120  # numbers older than this show their own time ("numbers from 3:00 PM") instead of "checked"
 
 
 def stale(state, now):

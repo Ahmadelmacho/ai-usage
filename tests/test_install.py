@@ -1,4 +1,4 @@
-"""Runs share/install.ps1 -CopyOnly on a fake unzipped app, in Windows PowerShell 5.1 like a teammate's PC."""
+"""Runs share/install.ps1 -CopyOnly on a fake unzipped app, in Windows PowerShell 5.1, the one every Windows PC has."""
 import shutil
 import subprocess
 from pathlib import Path

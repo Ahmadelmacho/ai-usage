@@ -6,7 +6,7 @@ NOW = 1_800_000_000.0
 
 
 def states(n_codex=2, n_claude=2, err=None):
-    mk = lambda n, mins: [L.Row(f'r{i}', 'Weekly · Fable' if i else 'Session', 30 + i, NOW + 3600, mins) for i in range(n)]
+    mk = lambda n, mins: [L.Row(f'r{i}', 'Weekly · Sonnet' if i else 'Session', 30 + i, NOW + 3600, mins) for i in range(n)]
     return {'codex': L.ProviderState(mk(n_codex, 300), NOW - 60, err),
             'claude': L.ProviderState(mk(n_claude, 10080), NOW - 60)}
 

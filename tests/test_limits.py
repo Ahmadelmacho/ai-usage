@@ -19,11 +19,11 @@ def fixture(name):
         return json.load(f)
 
 
-# ---------- parsing real answers ----------
+# ---------- parsing saved answers ----------
 
 def test_claude_fixture_matches_t3_rows():
     rows = L.parse_claude(fixture('claude_usage.json'))
-    assert [r.key for r in rows][:1] == ['seven_day']  # five_hour is null on this plan, so no Session row
+    assert [r.key for r in rows][:1] == ['seven_day']  # five_hour is null in this fixture, so no Session row
     assert any(r.label == 'Weekly · Sonnet' for r in rows)
     for r in rows:
         assert 0 <= r.used <= 100 and r.window_mins == L.WEEK_MINS and r.resets_at > 1.7e9
@@ -41,10 +41,10 @@ def claude_payload(**rl):
 
 def test_claude_session_row_first_when_present():
     rows = L.parse_claude(claude_payload(
-        seven_day={'utilization': 16, 'resets_at': '2026-11-15T20:59:59.79+00:00'},
-        five_hour={'utilization': 40.5, 'resets_at': '2026-11-10T20:00:00Z'}))
-    assert [(r.label, r.used) for r in rows] == [('Session', 40.5), ('Weekly', 16)]
-    assert rows[0].resets_at == pytest.approx(1794340800.0)
+        seven_day={'utilization': 37, 'resets_at': '2030-01-08T12:00:00.79+00:00'},
+        five_hour={'utilization': 40.5, 'resets_at': '2030-01-01T20:00:00Z'}))
+    assert [(r.label, r.used) for r in rows] == [('Session', 40.5), ('Weekly', 37)]
+    assert rows[0].resets_at == pytest.approx(1893528000.0)
 
 
 @pytest.mark.parametrize('payload', [
@@ -115,10 +115,10 @@ def test_countdown_none_without_reset():
     assert L.countdown(row(1, None), NOW) is None
 
 
-def test_pace_cases_from_the_t3_screenshot():
-    assert L.pace(row(67, 27 * 60), NOW) == 'under'  # Session 33% left, 27m of 5h left
-    assert L.pace(row(23, (5 * 24 + 9) * 3600, 10080), NOW) == 'on'  # Weekly 77% left, 5d 9h left
-    assert L.pace(row(16, (5 * 24 + 8) * 3600, 10080), NOW) == 'under'  # 84% left
+def test_pace_cases():
+    assert L.pace(row(70, 30 * 60), NOW) == 'under'  # Session 30% left, 30m of 5h left
+    assert L.pace(row(40, 100 * 3600, 10080), NOW) == 'on'  # Weekly 60% left, 100h of 168h left
+    assert L.pace(row(10, 120 * 3600, 10080), NOW) == 'under'  # 90% left, 120h of 168h left
     assert L.pace(row(40, 9 * 3600 * 0.5, 300), NOW) is not None
     assert L.pace(row(80, 270 * 60), NOW) == 'over'  # 20% left with 90% of the time left
 
@@ -140,23 +140,23 @@ def test_level(left, lvl):
 
 
 def test_left_rounds():
-    assert L.left_pct(row(16.4, 60), NOW) == 84 and L.left_pct(row(16.6, 60), NOW) == 83
+    assert L.left_pct(row(30.4, 60), NOW) == 70 and L.left_pct(row(30.6, 60), NOW) == 69
 
 
 def test_tray_rows():
-    claude = [L.Row('seven_day_fable', 'Weekly · Fable', 3), L.Row('seven_day', 'Weekly', 16)]
+    claude = [L.Row('seven_day_sonnet', 'Weekly · Sonnet', 12), L.Row('seven_day', 'Weekly', 30)]
     assert L.tray_row('claude', claude).key == 'seven_day'
     assert L.tray_row('claude', claude[:1]) is None
-    codex = [L.Row('codex:secondary', 'Weekly', 24, None, 10080), L.Row('codex:primary', 'Session', 80, None, 300)]
+    codex = [L.Row('codex:secondary', 'Weekly', 60, None, 10080), L.Row('codex:primary', 'Session', 80, None, 300)]
     assert L.tray_row('codex', codex).key == 'codex:primary'
     assert L.tray_row('codex', codex[:1]).key == 'codex:secondary'
     assert L.tray_row('codex', []) is None
 
 
 def test_tooltip_content_and_windows_limit():
-    st = L.ProviderState([row(16, 3600, 10080), L.Row('x', 'Weekly · Fable', 3, NOW + 60, 10080)], NOW - 60)
+    st = L.ProviderState([row(30, 3600, 10080), L.Row('x', 'Weekly · Sonnet', 12, NOW + 60, 10080)], NOW - 60)
     t = L.tooltip('Claude Code', st, NOW)
-    assert t.startswith('Claude Code · checked ') and '84% left · 1h 0m' in t and 'Weekly · Fable  97% left · 1m' in t
+    assert t.startswith('Claude Code · checked ') and '70% left · 1h 0m' in t and 'Weekly · Sonnet  88% left · 1m' in t
     many = L.ProviderState([L.Row(str(i), f'Weekly · Some long model name {i}', i, NOW + 99999, 10080) for i in range(9)],
                            NOW, 'no answer in 25 s')
     long = L.tooltip('Claude Code', many, NOW)
@@ -355,7 +355,7 @@ def test_session_cli_that_closed_its_output_fails_at_once(tmp_path):
     assert time.time() - t0 < 3
 
 
-WEEK = {'utilization': 18.0, 'resets_at': '2026-11-16T03:00:00Z'}
+WEEK = {'utilization': 50.0, 'resets_at': '2030-01-08T12:00:00Z'}
 ANSWER = {'five_hour': None, 'seven_day': WEEK, 'model_scoped': []}
 
 
@@ -365,7 +365,7 @@ def snapshot(fetched=1800000000000, week=WEEK):
 
 @pytest.mark.parametrize('content, expected', [
     (snapshot(), 1_800_000_000.0),  # the snapshot holds these numbers: they are from its time
-    (snapshot(week={**WEEK, 'utilization': 19.0}), None),  # other numbers: age unknown
+    (snapshot(week={**WEEK, 'utilization': 51.0}), None),  # other numbers: age unknown
     (snapshot(fetched=True), None), ('{"cachedUsageUtilization": 5}', None),
     ('{}', None), ('[]', None), ('{"cachedUsageUtilization": {"fetchedAtMs": 1', None)])  # half written
 def test_claude_numbers_time_reads_claudes_snapshot(tmp_path, monkeypatch, content, expected):
@@ -376,17 +376,17 @@ def test_claude_numbers_time_reads_claudes_snapshot(tmp_path, monkeypatch, conte
 
 
 def test_numbers_time_keeps_a_known_time_when_the_age_is_unknown():
-    rows = [L.Row('seven_day', 'Weekly', 18, NOW + 86400, 10080)]
+    rows = [L.Row('seven_day', 'Weekly', 50, NOW + 86400, 10080)]
     st = L.ProviderState(rows, NOW - 1500)
     assert L.numbers_time(st, rows, NOW - 100, NOW) == NOW - 100  # known: use it
     assert L.numbers_time(st, rows, NOW + 50, NOW) == NOW  # never in the future
     assert L.numbers_time(st, list(rows), None, NOW) == NOW - 1500  # unknown, same numbers: still that old
-    assert L.numbers_time(st, [L.Row('seven_day', 'Weekly', 19, NOW + 86400, 10080)], None, NOW) == NOW  # changed
+    assert L.numbers_time(st, [L.Row('seven_day', 'Weekly', 51, NOW + 86400, 10080)], None, NOW) == NOW  # changed
     assert L.numbers_time(L.ProviderState(), rows, None, NOW) == NOW
 
 
 def test_old_numbers_show_their_time_instead_of_checked():
-    rows = [L.Row('seven_day', 'Weekly', 18, NOW + 86400, 10080)]
+    rows = [L.Row('seven_day', 'Weekly', 50, NOW + 86400, 10080)]
     fresh = L.ProviderState(rows, NOW - 60)
     old = L.ProviderState(rows, NOW - 1500)
     assert 'checked' in L.tooltip('Claude Code', fresh, NOW) and not L.stale(fresh, NOW)
@@ -443,7 +443,7 @@ def test_fetch_reports_missing_cli(monkeypatch):
         L.fetch_codex()
 
 
-# ---------- Codex review findings ----------
+# ---------- edge cases ----------
 
 @pytest.mark.parametrize('bad', [float('inf'), float('nan'), -float('inf')])
 def test_nonfinite_numbers_are_ignored(bad):
