@@ -6,7 +6,17 @@ Not made by or affiliated with Anthropic or OpenAI.
 
 ## Install and update
 
-(Coming soon.)
+Paste this into PowerShell (no admin, no Python needed):
+
+```powershell
+irm https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/main/get.ps1 | iex
+```
+
+The same command updates an installed copy. It downloads the latest release's `AIUsage.zip`, checks its SHA-256 against the one GitHub lists, and runs the installer inside, which stops the old app, swaps in the new one and starts it. A failed update keeps the old app.
+
+The app checks for a new release 1 minute after it starts and then every 6 hours. When one is out, the tray menu shows **Update to vX.Y.Z** and the window shows the same link by its title. Click it: a PowerShell window runs the command above and the app restarts on the new version.
+
+Releasing: set `__version__` in `usage_tray/__init__.py`, commit, then push the tag (`git tag v1.0.1; git push origin v1.0.1`). `.github/workflows/release.yml` tests, builds and publishes the release.
 
 ## What you need
 

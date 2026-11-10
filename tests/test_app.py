@@ -34,6 +34,7 @@ def fake_checks(monkeypatch, tmp_path):
     monkeypatch.setattr(L, 'fetch_claude_dated', lambda: (L.fetch_claude(), time.time()))  # not ~/.claude.json
     monkeypatch.setattr(A, 'CACHE', str(tmp_path / 'last.json'))
     monkeypatch.setattr(A, 'REFRESH_SECS', 60)  # keep the automatic checks out of the scripted steps below
+    monkeypatch.setattr(A.update, 'check', lambda: None)  # never ask the real GitHub
     return calls, answers, tmp_path
 
 
@@ -197,3 +198,55 @@ def test_backoff_doubles_to_five_minutes():
     for fails, secs in ((0, 5), (1, 10), (2, 20), (5, 160), (6, 300), (50, 300)):
         S.sched['claude']['fails'] = fails
         assert A.App.interval(S, 'claude') == secs
+
+
+def test_update_shows_only_when_newer(fake_checks, monkeypatch):
+    started = []
+    monkeypatch.setattr(A.update, 'start', lambda: started.append(1))
+    app = A.App(start_hidden=True)
+
+    def menu_texts():
+        return [str(i) for i in app.icons['claude'].menu.items if i.visible and i is not A.Menu.SEPARATOR]
+
+    def nothing_yet():
+        app.q.put('open')
+        assert menu_texts() == ['Refresh', 'Open', 'Close']
+
+    def no_link():
+        assert 'update' not in app.hits and 'refresh' in app.hits
+        app.q.put(('newer', 'v9.0.0'))
+
+    def shows_update():
+        assert menu_texts()[0] == 'Update to v9.0.0'
+        assert [str(i) for i in app.icons['codex'].menu.items if i.visible][0] == 'Update to v9.0.0'
+        x0, y0, x1, y1 = app.hits['update']
+        assert x1 < app.hits['refresh'][0]  # by the title, left of the refresh button
+        app.label.event_generate('<Button-1>', x=(x0 + x1) // 2, y=(y0 + y1) // 2)
+
+    def link_click_starts_updater():
+        assert started == [1]
+        app.icons['claude'].menu.items[0](app.icons['claude'])  # the tray menu item, as pystray calls it
+
+    def menu_click_starts_updater():
+        assert started == [1, 1]
+
+    drive(app, [(300, nothing_yet), (600, no_link), (400, shows_update), (400, link_click_starts_updater),
+                (400, menu_click_starts_updater)])
+
+
+def test_watch_updates_waits_then_repeats(monkeypatch):
+    import queue
+    found = iter([None, 'v2.0.0'])
+    stop = threading.Event()
+
+    def check():
+        tag = next(found, None)
+        if tag:
+            stop.set()
+        return tag
+    monkeypatch.setattr(A.update, 'check', check)
+    fake = type('Fake', (), {'q': queue.Queue()})()
+    t0 = time.time()
+    A.App.watch_updates(fake, first=0.2, every=0.1, stop=stop)
+    assert time.time() - t0 >= 0.3
+    assert fake.q.get_nowait() == ('newer', 'v2.0.0') and fake.q.empty()

@@ -21,6 +21,7 @@ CHIP_EDGE = '#2a3644'
 AMBER = '#f5a524'
 RED = '#e5484d'
 CLAUDE = '#d97757'
+LINK = '#6cb6ff'
 FILL = {'codex': '#707b85', 'claude': '#634c4a'}
 TRAY_TEXT = {'claude': CLAUDE, 'codex': '#e6e9ee'}
 
@@ -197,31 +198,40 @@ def window_height(states, now=None):
 MAX_W = 960  # content column width on a big or maximized window, like T3's centered panel
 
 
-def render_window(states, now, width=640, scale=1.0, busy=False, height=0):
+def render_window(states, now, width=640, scale=1.0, busy=False, height=0, update=None):
     """states: {'codex': ProviderState, 'claude': ProviderState} in display order. width/height = window size
     in logical pixels; content is a column up to MAX_W wide, centered, on a background that fills the window.
 
-    Returns (image at screen pixels, {'refresh': (x0, y0, x1, y1)} in screen pixels).
+    update: a newer release tag, shown as an "Update to vX" link by the title.
+
+    Returns (image at screen pixels, {'refresh': (x0, y0, x1, y1), 'update': ...} in screen pixels).
     """
     full_w = max(W_MIN, width)
-    content, hits = _render_content(states, now, min(full_w, MAX_W), scale, busy)
+    content, hits = _render_content(states, now, min(full_w, MAX_W), scale, busy, update)
     full = (round(full_w * scale), max(content.height, round(height * scale)))
     if full == content.size:
         return content, hits
     img = Image.new('RGB', full, BG)
     ox = (full[0] - content.width) // 2
     img.paste(content, (ox, 0))
-    x0, y0, x1, y1 = hits['refresh']
-    return img, {'refresh': (x0 + ox, y0, x1 + ox, y1)}
+    return img, {name: (x0 + ox, y0, x1 + ox, y1) for name, (x0, y0, x1, y1) in hits.items()}
 
 
-def _render_content(states, now, width, scale, busy):
+def _render_content(states, now, width, scale, busy, update=None):
     height = window_height(states, now)
     k = scale * SS
     img = Image.new('RGB', (round(width * k), round(height * k)), BG)
     p = Pen(img, k)
 
-    p.text(PAD, 32, 'Usage limits', font('seguisb.ttf', 16 * k), TEXT, anchor='lm')
+    title = font('seguisb.ttf', 16 * k)
+    p.text(PAD, 32, 'Usage limits', title, TEXT, anchor='lm')
+    hits = {}
+    if update:
+        f = font('segoeui.ttf', 13 * k)
+        text = f'Update to {update}'
+        lx = PAD + p.width('Usage limits', title) + 14
+        p.text(lx, 32, text, f, LINK, anchor='lm')
+        hits['update'] = (lx - 4, 20, lx + p.width(text, f) + 4, 44)
     bx1 = width - PAD
     btn = (bx1 - 30, 17, bx1, 47)
     p.rrect(*btn, 6, outline=BORDER)
@@ -256,7 +266,8 @@ def _render_content(states, now, width, scale, busy):
         y += 22
 
     out = img.resize((round(width * scale), round(height * scale)), Image.LANCZOS)
-    return out, {'refresh': tuple(round(v * scale) for v in btn)}
+    hits['refresh'] = btn
+    return out, {name: tuple(round(v * scale) for v in box) for name, box in hits.items()}
 
 
 # ---------- tray numbers and app icon ----------

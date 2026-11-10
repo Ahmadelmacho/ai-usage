@@ -17,11 +17,12 @@ from pystray import Menu, MenuItem
 from pystray._util import win32
 from pystray._win32 import Icon as Win32Icon
 
-from . import draw, limits as L
+from . import draw, limits as L, update
 
 APP = 'AI Usage'
 REFRESH_SECS = 5  # checks every 5 s. Cheap because both CLIs stay running between checks (limits.Session)
 MAX_BACKOFF_SECS = 300  # when checks keep failing, wait up to 5 min between tries
+UPDATE_FIRST_SECS, UPDATE_SECS = 60, 6 * 3600  # update check 1 min after start, then every 6 hours
 HEALTH_SECS = 600  # a health line in app.log 1 min after start, then every 10 min, and on Close
 NAMES = {'claude': 'Claude Code', 'codex': 'Codex'}
 DATA = L._work_dir()  # %LOCALAPPDATA%\AIUsage, made here at import
@@ -126,6 +127,7 @@ class App:
         self.hits = {}
         self.drawn = None  # what the window last showed, to skip identical redraws
         self.placed = False
+        self.update_tag = None  # a newer release tag once update.check() finds one
 
         self.root = root = tk.Tk()
         root.withdraw()
@@ -142,7 +144,9 @@ class App:
         root.bind('<Configure>', self.on_configure)
         self._last_size = None
 
-        menu = Menu(MenuItem('Refresh', lambda: self.q.put('refresh')),
+        menu = Menu(MenuItem(lambda item: f'Update to {self.update_tag}', lambda: self.q.put('update'),
+                             visible=lambda item: bool(self.update_tag)),
+                    MenuItem('Refresh', lambda: self.q.put('refresh')),
                     MenuItem('Open', lambda: self.q.put('open'), default=True),
                     Menu.SEPARATOR,
                     MenuItem('Close', lambda: self.q.put('quit')))
@@ -205,6 +209,16 @@ class App:
             log.exception('%s check crashed', p)
             self.q.put(('result', p, None, 'unexpected error (see app.log)', time.time(), time.time() - t0))
 
+    def watch_updates(self, first=UPDATE_FIRST_SECS, every=UPDATE_SECS, stop=None):
+        """Off the window thread: ask GitHub for a newer release, 1 min after start and then every 6 hours."""
+        stop = stop or threading.Event()
+        wait = first
+        while not stop.wait(wait):
+            tag = update.check()
+            if tag:
+                self.q.put(('newer', tag))
+            wait = every
+
     def interval(self, p):
         """5 s normally; doubles with each failure in a row, up to 5 min, so a broken login can't spin the CPU."""
         return min(MAX_BACKOFF_SECS, REFRESH_SECS * 2 ** min(self.sched[p]['fails'], 10))
@@ -217,6 +231,16 @@ class App:
             self.open_window()
         elif msg == 'refresh':
             self.refresh(manual=True)
+        elif msg == 'update':
+            log.info('update to %s: starting the installer', self.update_tag)
+            update.start()
+        elif msg[0] == 'newer':
+            if msg[1] != self.update_tag:
+                self.update_tag = msg[1]
+                log.info('update available: %s', msg[1])
+                for ic in self.icons.values():
+                    ic.update_menu()
+                self.update_ui()
         elif msg[0] == 'result':
             _, p, rows, err, ts, secs = msg
             st, s, c = self.states[p], self.sched[p], self.counts[p]
@@ -331,11 +355,12 @@ class App:
         shown = [(L.left_pct(r, now), L.countdown(r, now), L.pace(r, now))  # what each row shows right now
                  for st in self.states.values() for r in st.rows]
         sig = (repr([(st.rows, st.error, L.stale(st, now)) for st in self.states.values()]), shown,
-               [st.checked_at and L.clock(st.checked_at) for st in self.states.values()], busy, w, h, s, int(now // 60))
+               [st.checked_at and L.clock(st.checked_at) for st in self.states.values()], busy, w, h, s, int(now // 60),
+               self.update_tag)
         if sig == self.drawn:
             return
         content_h = round(draw.window_height(self.states, now) * s)
-        img, self.hits = draw.render_window(self.states, now, w / s, s, busy, h / s)
+        img, self.hits = draw.render_window(self.states, now, w / s, s, busy, h / s, self.update_tag)
         self._photo = ImageTk.PhotoImage(img, master=self.root)
         self.label.configure(image=self._photo)
         self.drawn = sig  # only once drawn, so a failed render is retried
@@ -387,16 +412,18 @@ class App:
             if self.root.state() in ('normal', 'zoomed'):
                 self.root.after_idle(self.render)
 
-    def _on_refresh_btn(self, e):
-        x0, y0, x1, y1 = self.hits.get('refresh', (0, 0, -1, -1))
+    def _hit(self, e, name='refresh'):
+        x0, y0, x1, y1 = self.hits.get(name, (0, 0, -1, -1))
         return x0 <= e.x <= x1 and y0 <= e.y <= y1
 
     def on_click(self, e):
-        if self._on_refresh_btn(e):
+        if self._hit(e):
             self.refresh(manual=True)
+        elif self._hit(e, 'update'):
+            self.q.put('update')
 
     def on_motion(self, e):
-        self.label.configure(cursor='hand2' if self._on_refresh_btn(e) else '')
+        self.label.configure(cursor='hand2' if self._hit(e) or self._hit(e, 'update') else '')
 
     # ---------- lifecycle ----------
 
@@ -419,6 +446,7 @@ class App:
         self.update_ui()  # first icons and hover text are set before the tray threads show them
         for t in self.icon_threads:
             t.start()
+        threading.Thread(target=self.watch_updates, daemon=True).start()
         self.root.after(150, self.poll)
         self.root.after(0, self.tick)  # first check right away
         if not self.start_hidden:

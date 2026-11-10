@@ -1,0 +1,37 @@
+# Push a tag like v1.0.1 (matching usage_tray/__init__.py) to test, build and publish AIUsage.zip as a release.
+# get.ps1 installs the latest release, and the app offers it as "Update to v1.0.1".
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write  # gh release create
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Set up .venv (build.ps1 uses .venv)
+        run: |
+          py -3.13 -m venv .venv
+          .venv\Scripts\python -m pip install -r requirements.txt
+          if ($LASTEXITCODE) { throw 'pip install failed' }
+      - name: Tag must match __version__
+        run: |
+          $v = .venv\Scripts\python -c "import usage_tray; print(usage_tray.__version__)"
+          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "tag $env:GITHUB_REF_NAME but usage_tray/__init__.py says $v" }
+      - name: Tests
+        run: |
+          .venv\Scripts\python -m pytest -q
+          if ($LASTEXITCODE) { throw 'tests failed' }
+      - name: Build and pack
+        run: |
+          .\build.ps1
+          .\pack.ps1
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME dist/AIUsage.zip --generate-notes
