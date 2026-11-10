@@ -1,4 +1,4 @@
-# Makes dist\AIUsage.zip for a teammate: the built app plus share\Install.cmd. Run .\build.ps1 first.
+# Makes dist\AIUsage.zip to share or release: the built app plus share\Install.cmd. Run .\build.ps1 first.
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 if (-not (Test-Path 'dist\AIUsage\AIUsage.exe')) { throw 'Build first: .\build.ps1' }

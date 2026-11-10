@@ -54,7 +54,7 @@ CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 
 def start(popen=subprocess.Popen):
     """Run the install command in its own visible window. The installer stops this app and starts the new one,
-    so the PowerShell must outlive us: its own console and process group, out of any job we may be in."""
+    so the PowerShell must outlive this app: its own console and process group, out of any job the app may be in."""
     argv = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', WINDOW]
     flags = CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP
     cwd = tempfile.gettempdir()  # never the install folder, which the installer replaces
@@ -63,5 +63,5 @@ def start(popen=subprocess.Popen):
     env = {k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'}
     try:
         return popen(argv, creationflags=flags | CREATE_BREAKAWAY_FROM_JOB, cwd=cwd, close_fds=True, env=env)
-    except OSError:  # a job that forbids breakaway refuses the flag; the app is in no job of ours anyway
+    except OSError:  # a job that forbids breakaway refuses the flag; the app never puts itself in a job
         return popen(argv, creationflags=flags, cwd=cwd, close_fds=True, env=env)

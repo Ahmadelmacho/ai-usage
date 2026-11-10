@@ -1,4 +1,4 @@
-# Installer for a teammate's PC, shipped inside AIUsage.zip by pack.ps1. Copies the app to
+# Installer shipped inside AIUsage.zip by pack.ps1. Copies the app to
 # %LOCALAPPDATA%\Programs\AIUsage, adds Start menu + startup shortcuts, starts it, pins both tray numbers.
 # -Dest and -CopyOnly are for tests/test_install.py: copy only, no stop, shortcuts, start or registry.
 param([string]$Dest = (Join-Path $env:LOCALAPPDATA 'Programs\AIUsage'), [switch]$CopyOnly)

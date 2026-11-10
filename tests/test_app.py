@@ -15,10 +15,10 @@ NOW = time.time()
 def fake_checks(monkeypatch, tmp_path):
     calls = {'claude': 0, 'codex': 0}
     answers = {
-        'claude': lambda: [L.Row('seven_day', 'Weekly', 16, NOW + 86400 * 5, 10080),
-                           L.Row('seven_day_fable', 'Weekly · Fable', 3, NOW + 86400 * 5, 10080)],
+        'claude': lambda: [L.Row('seven_day', 'Weekly', 30, NOW + 86400 * 5, 10080),
+                           L.Row('seven_day_sonnet', 'Weekly · Sonnet', 12, NOW + 86400 * 5, 10080)],
         'codex': lambda: [L.Row('codex:primary', 'Session', 80, NOW + 3600, 300),
-                          L.Row('codex:secondary', 'Weekly', 24, NOW + 86400 * 5, 10080)],
+                          L.Row('codex:secondary', 'Weekly', 60, NOW + 86400 * 5, 10080)],
     }
 
     def make(p):
@@ -67,13 +67,13 @@ def test_full_cycle(fake_checks, monkeypatch):
 
     def after_first_check():
         assert calls == {'claude': 1, 'codex': 1}
-        assert app.shown['claude'][:2] == ('84', 'ok') and app.shown['codex'][:2] == ('20', 'amber')
+        assert app.shown['claude'][:2] == ('70', 'ok') and app.shown['codex'][:2] == ('20', 'amber')
         assert app.icons['claude'].title.startswith('Claude Code · checked ')
-        assert 'Weekly  84% left · 4d 23h' in app.icons['claude'].title
+        assert 'Weekly  70% left · 4d 23h' in app.icons['claude'].title
         assert 'Session  20% left · 59m' in app.icons['codex'].title
         assert all(ic.visible for ic in app.icons.values())
         saved = json.loads((tmp / 'last.json').read_text())
-        assert [r['used'] for r in saved['codex']['rows']] == [80, 24]
+        assert [r['used'] for r in saved['codex']['rows']] == [80, 60]
         assert app.root.state() == 'withdrawn'  # started hidden
         line = app.log_health()
         assert 'claude: last 0 min 1 ok, 0 failed, avg 0.2' in line and 'codex: last 0 min 1 ok' in line
