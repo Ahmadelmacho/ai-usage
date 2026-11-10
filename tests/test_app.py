@@ -250,3 +250,37 @@ def test_watch_updates_waits_then_repeats(monkeypatch):
     A.App.watch_updates(fake, first=0.2, every=0.1, stop=stop)
     assert time.time() - t0 >= 0.3
     assert fake.q.get_nowait() == ('newer', 'v2.0.0') and fake.q.empty()
+
+
+def test_second_update_click_waits_for_the_first(fake_checks, monkeypatch):
+    running = type('Proc', (), {'poll': lambda self: None})()
+    started = []
+    monkeypatch.setattr(A.update, 'start', lambda: started.append(1) or running)
+    app = A.App(start_hidden=True)
+
+    def clicks():
+        app.update_tag = 'v9.0.0'
+        app.handle('update')
+        app.handle('update')
+        assert started == [1]
+        running.poll = lambda: 0  # the update window closed (e.g. the install failed): a click tries again
+        app.handle('update')
+        assert started == [1, 1]
+
+    drive(app, [(100, clicks)])
+
+
+def test_menu_rebuild_waits_while_the_menu_is_open(monkeypatch):
+    built = []
+    icon = A.TrayIcon(9, 'ai-usage-test', A.draw.render_tray('1', 'ok', 'claude', 16), 'test',
+                      A.Menu(A.MenuItem('Close', lambda: None)))
+    monkeypatch.setattr(icon, '_update_menu', lambda: built.append(1))
+
+    def open_menu(self, wparam, lparam):  # stands in for TrackPopupMenuEx, which delivers posted messages
+        self._on_rebuild_menu(0, 0)
+        assert built == []  # the open menu is not destroyed under the user
+    monkeypatch.setattr(A.Win32Icon, '_on_notify', open_menu)
+    icon._on_notify(0, 0)
+    assert built == [1]  # rebuilt once it closed
+    icon._on_rebuild_menu(0, 0)
+    assert built == [1, 1]

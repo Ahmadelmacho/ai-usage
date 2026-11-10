@@ -49,6 +49,7 @@ class MONITORINFO(ctypes.Structure):
     _fields_ = [('cbSize', wintypes.DWORD), ('rcMonitor', wintypes.RECT), ('rcWork', wintypes.RECT),
                 ('dwFlags', wintypes.DWORD)]
 log = logging.getLogger('ai-usage')
+WM_REBUILD_MENU = win32.WM_USER + 20  # pystray uses WM_USER + 10 and + 11
 
 
 class TrayIcon(Win32Icon):
@@ -60,7 +61,33 @@ class TrayIcon(Win32Icon):
     def __init__(self, uid, *args, **kwargs):
         self._uid = uid
         self._lock = threading.RLock()
+        self._menu_open = self._menu_stale = False
         super().__init__(*args, **kwargs)
+        self._message_handlers[WM_REBUILD_MENU] = self._on_rebuild_menu
+
+    def rebuild_menu(self):
+        """Re-read the menu items' text and visibility. pystray destroys and remakes the native menu, so do it on
+        the icon's own thread, never while that menu is open."""
+        if self._hwnd:
+            win32.PostMessage(self._hwnd, WM_REBUILD_MENU, 0, 0)
+        else:  # message loop not started yet: nobody can be showing the menu
+            self._update_menu()
+
+    def _on_rebuild_menu(self, wparam, lparam):
+        if self._menu_open:  # the open menu's own message loop delivered this; rebuild once it closes
+            self._menu_stale = True
+        else:
+            self._update_menu()
+
+    def _on_notify(self, wparam, lparam):
+        self._menu_open = True
+        try:
+            super()._on_notify(wparam, lparam)
+        finally:
+            self._menu_open = False
+            if self._menu_stale:
+                self._menu_stale = False
+                self._update_menu()
 
     def _message(self, code, flags, **kwargs):
         win32.Shell_NotifyIcon(code, win32.NOTIFYICONDATAW(
@@ -128,6 +155,7 @@ class App:
         self.drawn = None  # what the window last showed, to skip identical redraws
         self.placed = False
         self.update_tag = None  # a newer release tag once update.check() finds one
+        self.updater = None  # the update window's process, so a second click doesn't start a second installer
 
         self.root = root = tk.Tk()
         root.withdraw()
@@ -232,14 +260,16 @@ class App:
         elif msg == 'refresh':
             self.refresh(manual=True)
         elif msg == 'update':
+            if self.updater and self.updater.poll() is None:
+                return  # already running
             log.info('update to %s: starting the installer', self.update_tag)
-            update.start()
+            self.updater = update.start()
         elif msg[0] == 'newer':
             if msg[1] != self.update_tag:
                 self.update_tag = msg[1]
                 log.info('update available: %s', msg[1])
                 for ic in self.icons.values():
-                    ic.update_menu()
+                    ic.rebuild_menu()
                 self.update_ui()
         elif msg[0] == 'result':
             _, p, rows, err, ts, secs = msg

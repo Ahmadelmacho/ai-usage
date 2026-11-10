@@ -18,8 +18,12 @@ try {
         $new = "$dest.new"  # copy fully first, so a failed copy keeps the old install
         if (Test-Path -LiteralPath $new) { Remove-Item -LiteralPath $new -Recurse -Force }
         Copy-Item -LiteralPath $PSScriptRoot $new -Recurse
-        if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
-        Rename-Item -LiteralPath $new (Split-Path $dest -Leaf)
+        $old = "$dest.old"  # set the old install aside, so a failed swap can put it back
+        if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
+        if (Test-Path -LiteralPath $dest) { Rename-Item -LiteralPath $dest (Split-Path $old -Leaf) }
+        try { Rename-Item -LiteralPath $new (Split-Path $dest -Leaf) }
+        catch { if (Test-Path -LiteralPath $old) { Rename-Item -LiteralPath $old (Split-Path $dest -Leaf) }; throw }
+        if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
     }
     Get-ChildItem -LiteralPath $dest -Recurse -File | Unblock-File  # downloaded files would trip SmartScreen on every start
     if ($CopyOnly) { Write-Host "Copied to $dest"; return }

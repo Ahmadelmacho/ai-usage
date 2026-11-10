@@ -83,6 +83,7 @@ def test_update_replaces_the_old_copy(github, tmp_path):
     out = get(github.url, dest)
     assert 'Install failed' not in out, out
     assert (dest / 'AIUsage.exe').read_bytes() == b'fake exe v2'
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['AIUsage']  # no .new or .old left behind
 
 
 @pytest.mark.parametrize('digest', ['sha256:' + '0' * 64, None, '', 'md5:abc'])
@@ -116,7 +117,7 @@ def test_works_through_irm_iex(github, tmp_path):
     assert github.url in text and str(dest) in text and '$CopyOnly = $true' in text  # never the real install
     script = tmp_path / 'served.ps1'
     script.write_text(text, encoding='utf-8')
-    out = subprocess.run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+    out = subprocess.run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Restricted', '-Command',  # Windows' default
                           f"Get-Content -Raw -LiteralPath '{script}' | iex; $ErrorActionPreference"],
                          capture_output=True, text=True, timeout=120)
     assert 'Install failed' not in out.stdout + out.stderr, out.stdout + out.stderr

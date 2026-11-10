@@ -26,10 +26,12 @@ param([string]$Api = 'https://api.github.com', [string]$Dest, [switch]$CopyOnly)
         Expand-Archive -LiteralPath $zip -DestinationPath "$tmp\app"
         $install = @(Get-ChildItem -LiteralPath "$tmp\app" -Recurse -Filter 'install.ps1')[0]
         if (-not $install) { throw 'the zip has no install.ps1' }
-        $pass = @{}
-        if ($Dest) { $pass.Dest = $Dest }
-        if ($CopyOnly) { $pass.CopyOnly = $true }
-        & $install.FullName @pass  # prints its own "Install failed: ..." and keeps the old app on failure
+        # A child PowerShell with Bypass: the default policy (Restricted) would refuse to run the .ps1 file in this one
+        $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $install.FullName)
+        if ($Dest) { $argv += @('-Dest', $Dest) }
+        if ($CopyOnly) { $argv += '-CopyOnly' }
+        $ps = Join-Path $PSHOME $(if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' })  # not ISE's host
+        & $ps @argv  # prints its own "Install failed: ..." and keeps the old app on failure
     } catch {
         Write-Host "`nInstall failed: $($_.Exception.Message)" -ForegroundColor Red
     } finally {

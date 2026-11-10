@@ -6,6 +6,6 @@ $stage = 'build\pack\AI Usage'
 if (Test-Path 'build\pack') { Remove-Item 'build\pack' -Recurse -Force }
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item 'dist\AIUsage\*' $stage -Recurse
-Copy-Item 'share\Install.cmd', 'share\install.ps1' $stage
+Copy-Item 'share\Install.cmd', 'share\install.ps1', 'LICENSE' $stage
 Compress-Archive -Path 'build\pack\AI Usage' -DestinationPath 'dist\AIUsage.zip' -Force
 Write-Host "Made $PSScriptRoot\dist\AIUsage.zip"
