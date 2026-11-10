@@ -24,7 +24,7 @@ REFRESH_SECS = 5  # Ahmad: every 5 s. Cheap because both CLIs stay running betwe
 MAX_BACKOFF_SECS = 300  # when checks keep failing, wait up to 5 min between tries
 HEALTH_SECS = 600  # a health line in app.log 1 min after start, then every 10 min, and on Close
 NAMES = {'claude': 'Claude Code', 'codex': 'Codex'}
-DATA = os.path.join(os.environ.get('LOCALAPPDATA') or os.path.expanduser('~'), 'AIUsage')
+DATA = L._work_dir()  # %LOCALAPPDATA%\AIUsage, made here at import
 CACHE = os.path.join(DATA, 'last.json')
 
 user32 = ctypes.WinDLL('user32', use_last_error=True)
@@ -283,9 +283,8 @@ class App:
                     + (f", avg {c['secs'] / n:.2f} s, slowest {c['slowest']:.2f} s" if n else '')
                     + (f", numbers {int(now - at) // 60} min old" if at else ''))
             u = session.usage()
-            if u:
-                line += (f"; copies started {u['starts']}, processes started {u['procs']}, running {u['running']},"
-                         f" CPU {u['cpu']:.1f} s, {u['mb']:.0f} MB")
+            line += (f"; copies started {u['starts']}, processes started {u['procs']}, running {u['running']},"
+                     f" CPU {u['cpu']:.1f} s, {u['mb']:.0f} MB")
             parts.append(line)
             self.counts[p] = self.new_counts()
         me, handles = kernel32.GetCurrentProcess(), wintypes.DWORD()
@@ -465,7 +464,6 @@ def dark_menus():
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     hidden = '--hidden' in argv
-    os.makedirs(DATA, exist_ok=True)
     handler = RotatingFileHandler(os.path.join(DATA, 'app.log'), maxBytes=1_000_000, backupCount=1, encoding='utf-8')
     logging.basicConfig(level=logging.INFO, handlers=[handler], format='%(asctime)s %(levelname)s %(name)s: %(message)s')
     threading.excepthook = lambda a: log.error('thread error', exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
