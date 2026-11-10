@@ -1,23 +1,28 @@
 # Installer for a teammate's PC, shipped inside AIUsage.zip by pack.ps1. Copies the app to
 # %LOCALAPPDATA%\Programs\AIUsage, adds Start menu + startup shortcuts, starts it, pins both tray numbers.
+# -Dest and -CopyOnly are for tests/test_install.py: copy only, no stop, shortcuts, start or registry.
+param([string]$Dest = (Join-Path $env:LOCALAPPDATA 'Programs\AIUsage'), [switch]$CopyOnly)
 $ErrorActionPreference = 'Stop'
 try {
     if (-not (Test-Path -LiteralPath "$PSScriptRoot\AIUsage.exe")) {
         throw 'Unzip first: right-click the zip > Extract All, then double-click Install.cmd in the unzipped folder.'
     }
-    $dest = Join-Path $env:LOCALAPPDATA 'Programs\AIUsage'
+    $dest = $Dest.TrimEnd('\', '/')  # a trailing slash would put .new inside the install
     $exe = "$dest\AIUsage.exe"
 
-    Get-Process AIUsage -ErrorAction SilentlyContinue | Stop-Process -Force
-    Start-Sleep -Milliseconds 800  # let Windows release the exe
+    if (-not $CopyOnly) {
+        Get-Process AIUsage -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Sleep -Milliseconds 800  # let Windows release the exe
+    }
     if ((Resolve-Path -LiteralPath $PSScriptRoot).Path -ne $dest) {
         $new = "$dest.new"  # copy fully first, so a failed copy keeps the old install
         if (Test-Path -LiteralPath $new) { Remove-Item -LiteralPath $new -Recurse -Force }
         Copy-Item -LiteralPath $PSScriptRoot $new -Recurse
         if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
-        Rename-Item -LiteralPath $new 'AIUsage'
+        Rename-Item -LiteralPath $new (Split-Path $dest -Leaf)
     }
     Get-ChildItem -LiteralPath $dest -Recurse -File | Unblock-File  # downloaded files would trip SmartScreen on every start
+    if ($CopyOnly) { Write-Host "Copied to $dest"; return }
 
     $shell = New-Object -ComObject WScript.Shell
     foreach ($spot in @(
