@@ -393,6 +393,8 @@ def _work_dir():
 
 def _which(name, label):
     def argv():
+        # On Windows shutil.which looks in the current folder before PATH (even with path=) unless this is set.
+        os.environ['NoDefaultCurrentDirectoryInExePath'] = '1'
         exe = shutil.which(name)
         if not exe:
             raise ProbeError(f'{label} not found')

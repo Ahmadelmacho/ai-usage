@@ -484,3 +484,14 @@ def test_tooltip_counts_like_windows():
     t = L.tooltip('Claude Code', st, NOW)
     assert L._utf16_len(t) <= 127 and t.endswith('…')
     t.encode('utf-16-le')  # no half emoji left at the cut
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows searches the current folder')
+def test_cli_lookup_skips_current_folder(monkeypatch, tmp_path):
+    (tmp_path / 'claude.cmd').write_text('@echo planted\n')
+    monkeypatch.delenv('NoDefaultCurrentDirectoryInExePath', raising=False)
+    monkeypatch.setenv('PATH', str(tmp_path / 'empty'))
+    monkeypatch.setenv('PATHEXT', '.EXE;.BAT;.CMD')
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(L.ProbeError, match='Claude Code not found'):
+        L._claude_exe()
