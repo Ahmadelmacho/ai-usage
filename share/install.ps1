@@ -1,0 +1,60 @@
+# Installer for a teammate's PC, shipped inside AIUsage.zip by pack.ps1. Copies the app to
+# %LOCALAPPDATA%\Programs\AIUsage, adds Start menu + startup shortcuts, starts it, pins both tray numbers.
+$ErrorActionPreference = 'Stop'
+try {
+    if (-not (Test-Path -LiteralPath "$PSScriptRoot\AIUsage.exe")) {
+        throw 'Unzip first: right-click the zip > Extract All, then double-click Install.cmd in the unzipped folder.'
+    }
+    $dest = Join-Path $env:LOCALAPPDATA 'Programs\AIUsage'
+    $exe = "$dest\AIUsage.exe"
+
+    Get-Process AIUsage -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep -Milliseconds 800  # let Windows release the exe
+    if ((Resolve-Path -LiteralPath $PSScriptRoot).Path -ne $dest) {
+        $new = "$dest.new"  # copy fully first, so a failed copy keeps the old install
+        if (Test-Path -LiteralPath $new) { Remove-Item -LiteralPath $new -Recurse -Force }
+        Copy-Item -LiteralPath $PSScriptRoot $new -Recurse
+        if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
+        Rename-Item -LiteralPath $new 'AIUsage'
+    }
+    Get-ChildItem -LiteralPath $dest -Recurse -File | Unblock-File  # downloaded files would trip SmartScreen on every start
+
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($spot in @(
+            @{ Dir = [Environment]::GetFolderPath('Programs'); Args = '' },
+            @{ Dir = [Environment]::GetFolderPath('Startup'); Args = '--hidden' })) {
+        $lnk = $shell.CreateShortcut((Join-Path $spot.Dir 'AI Usage.lnk'))
+        $lnk.TargetPath = $exe
+        $lnk.Arguments = $spot.Args
+        $lnk.WorkingDirectory = $dest
+        $lnk.IconLocation = "$exe,0"
+        $lnk.Description = 'Claude Code and Codex usage limits'
+        $lnk.Save()
+    }
+    Start-Process $exe
+
+    # IsPromoted=1 shows a tray icon on the taskbar instead of under the ^ arrow (only set once).
+    # Windows 10 has no such key: there the numbers sit under the ^ arrow until dragged out.
+    $promoted = 0
+    for ($i = 0; $i -lt 20 -and $promoted -lt 2 -and (Test-Path 'HKCU:\Control Panel\NotifyIconSettings'); $i++) {
+        Start-Sleep -Milliseconds 500
+        $promoted = 0
+        foreach ($k in Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings') {
+            $p = Get-ItemProperty $k.PSPath
+            if ($p.ExecutablePath -eq $exe) {
+                if ($null -eq $p.IsPromoted) { Set-ItemProperty $k.PSPath -Name IsPromoted -Value 1 -Type DWord }
+                $promoted++
+            }
+        }
+    }
+
+    Write-Host "`nAI Usage is installed and running. Look for two numbers next to the clock." -ForegroundColor Green
+    if ($promoted -lt 2) { Write-Host "If you don't see them, click the ^ arrow by the clock and drag them out." }
+    foreach ($cli in @(@{ Cmd = 'claude'; Name = 'Claude Code' }, @{ Cmd = 'codex'; Name = 'Codex (optional)' })) {
+        if (-not (Get-Command $cli.Cmd -ErrorAction SilentlyContinue)) {
+            Write-Host "Note: $($cli.Name) is not installed, so its number shows '-'." -ForegroundColor Yellow
+        }
+    }
+} catch {
+    Write-Host "`nInstall failed: $($_.Exception.Message)" -ForegroundColor Red
+}

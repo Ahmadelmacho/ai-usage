@@ -1,0 +1,46 @@
+# AI Usage
+
+Windows tray app that shows Claude Code and Codex plan limits, the same numbers as T3 Code's Usage → Limits view, without T3 open.
+
+- **Tray:** two numbers next to the clock. Orange = Claude weekly % left. White = Codex 5-hour % left (or the weekly one, on a Codex plan without a 5-hour limit; the hover text names it). Amber badge at 25% or less, red at 10% or less, `–` before the first check.
+- **Hover** a number: that provider's rows, reset countdowns and check time (Windows caps hover text at 127 characters).
+- **Left-click** a number: open the window. **Right-click:** Refresh / Open / Close. Close quits; the window's X only hides it.
+- Checks every 5 seconds. A provider that fails backs off on its own (10 s, 20 s ... up to 5 minutes) and keeps showing its last good numbers. Those are kept in `%LOCALAPPDATA%\AIUsage\last.json`; errors go to `app.log` there.
+- Maximize works: the window fills the screen with the cards in a centered column.
+
+## How it reads the limits (same as T3)
+
+- **Claude:** runs `claude -p --input-format stream-json` with hooks off, no MCP servers, no user settings file and no session saved, then sends the control request `get_usage`. No prompt is sent, so no tokens are used. The direct `api.anthropic.com/api/oauth/usage` endpoint rate-limits (429), so it is not used.
+- **How fresh Claude's numbers are:** Claude Code fetches `/api/oauth/usage`, which often answers 429 (too many requests); Claude then waits 5 min to an hour before asking again and answers from the snapshot it saved in `~/.claude.json` (`cachedUsageUtilization`, shared by every Claude session). T3 gets the same old numbers. The app reads that snapshot's time and, when the numbers are over 2 minutes old, says "numbers from 7:22 PM" in the hover text and in the window instead of "checked".
+- **Codex:** runs `codex app-server` with plugins, apps and in-app updates off, and calls JSON-RPC `account/rateLimits/read`.
+- Both CLIs stay running between checks, so a check is one message (about 0.06 s of CPU) instead of a fresh start (about 1.4 s). They restart after any failure, every 30 minutes, and when the signed-in account changes, since a running copy keeps the account it started with. Claude: the account id in `~/.claude.json` (`oauthAccount.accountUuid`); its token file is rewritten whenever any Claude session refreshes a sign-in, so it can't tell a switch. Codex: the change time of `~/.codex/auth.json`, never its contents.
+- Both CLIs update plugins in the background when they start (about 120 git processes, 1.8 GB, and a restart cut big clones off so the next start began them again). Claude runs with `DISABLE_AUTOUPDATER=1` and no user settings file; Codex with plugins, apps and in-app updates off. Measured on the installed app over 5 minutes: 7 processes throughout, no git, 1.1% of one CPU core.
+- Each CLI starts suspended inside a kill-on-close Job Object, so a hang past 25 s, Close, or this app dying ends the CLI and everything it started.
+- Both CLIs refresh their own logins; this app never reads a token. Memory: Claude copy about 265 MB, Codex copy about 130 MB, the app about 45 MB.
+
+## Log (`%LOCALAPPDATA%\AIUsage\app.log`, 1 MB, one older file kept)
+
+- `started` / `closed`: the app itself.
+- `claude: started a copy (reason), pid N`: a hidden CLI copy started. Reasons: first check, every 30 min, after a failed check, the last one exited, the login changed (Claude: another account or signed out; Codex: also a token refresh, every few days). More than about 2 an hour per CLI means something is wrong.
+- `codex check failed: ...` (warning) and `codex checks working again after N failed`.
+- `health:` 1 minute after start, every 10 minutes, and on Close. Per CLI: checks ok and failed since the last line, average and slowest check time, copies and processes started so far (git storms show up here as a jump), processes running, CPU seconds so far, memory now. For the app: CPU so far, memory, handles, GDI and USER objects, threads. A number that keeps climbing across lines (memory, handles, GDI) is a leak.
+- Errors carry a Python traceback.
+
+## Scheduled checkup
+
+Windows task "AI Usage checkup" runs `checkup\run-checkup.ps1` once, on 2026-11-13 at 07:03 (or at the next logon if the PC was off). It starts a Claude session here with `checkup\checkup-prompt.md` (read the log, change nothing), shows the report in a PowerShell window and sends it to Telegram with `cc --resume <session id>`. Try the pipeline with `.\checkup\run-checkup.ps1 -Test` (one-line prompt, no Telegram). Remove the task with `Unregister-ScheduledTask "AI Usage checkup"`.
+
+## Build, install, test
+
+```powershell
+.\build.ps1      # makes dist\AIUsage\AIUsage.exe (stops a running copy first)
+.\install.ps1    # Start menu + startup shortcuts, starts it, shows both numbers on the taskbar once
+.\.venv\Scripts\python -m pytest -q          # unit, drawing, app and live CLI tests
+.\.venv\Scripts\python tests\preview.py out  # PNGs of the window and tray icons
+```
+
+To share: `.\build.ps1; .\pack.ps1` makes `dist\AIUsage.zip`. The teammate extracts it and double-clicks `Install.cmd` (`share\install.ps1`): it copies the app to `%LOCALAPPDATA%\Programs\AIUsage`, adds the same shortcuts and starts it. No admin, no Python. Sent to Habib on Slack 2026-11-11.
+
+To remove: Close it from the tray menu, then delete `AI Usage.lnk` from the Start menu and `shell:startup`.
+
+Code: `usage_tray/limits.py` (CLI checks, parsing, text), `usage_tray/draw.py` (Pillow pictures), `usage_tray/app.py` (window, tray icons, timer). Logo: `usage_tray/logo.png`.
