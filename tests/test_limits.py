@@ -24,7 +24,7 @@ def fixture(name):
 def test_claude_fixture_matches_t3_rows():
     rows = L.parse_claude(fixture('claude_usage.json'))
     assert [r.key for r in rows][:1] == ['seven_day']  # five_hour is null on this plan, so no Session row
-    assert any(r.label == 'Weekly · Fable' for r in rows)
+    assert any(r.label == 'Weekly · Sonnet' for r in rows)
     for r in rows:
         assert 0 <= r.used <= 100 and r.window_mins == L.WEEK_MINS and r.resets_at > 1.7e9
 

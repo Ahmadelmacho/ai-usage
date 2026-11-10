@@ -1,4 +1,4 @@
-"""Real checks against the installed Claude Code and Codex. Skipped when either is missing."""
+"""Real checks against the installed, signed-in Claude Code and Codex. Opt-in: set LIVE=1. Also skipped when a CLI is missing."""
 import json
 import os
 import shutil
@@ -8,6 +8,8 @@ import time
 import pytest
 
 from usage_tray import limits as L
+
+pytestmark = pytest.mark.skipif(os.environ.get('LIVE') != '1', reason='live CLI tests: set LIVE=1 to run')
 
 
 def leaked_probes(since):

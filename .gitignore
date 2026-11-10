@@ -4,3 +4,6 @@ dist/
 .pytest_cache/
 __pycache__/
 *.pyc
+*.log
+checkup/
+tests/fixtures/local/

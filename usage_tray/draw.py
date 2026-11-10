@@ -106,11 +106,9 @@ def pace_icon(p, x, y, size, kind, color):
 
 
 def claude_glyph(p, cx, cy, size):
-    for i in range(10):
-        a = math.radians(i * 36 + 9)
-        r = size * (0.5 if i % 2 else 0.4)
-        p.line([(cx + math.cos(a) * size * 0.08, cy + math.sin(a) * size * 0.08),
-                (cx + math.cos(a) * r, cy + math.sin(a) * r)], CLAUDE, size * 0.13)
+    """A plain dot in the provider colour: no brand mark."""
+    r = size * 0.3
+    p.rrect(cx - r, cy - r, cx + r, cy + r, r, fill=CLAUDE)
 
 
 def codex_glyph(p, cx, cy, size, color='#b9b9bf'):
@@ -298,7 +296,7 @@ def _ink(text, f, color):
     return scratch.crop(scratch.getbbox() or (0, 0, 1, 1))
 
 
-LOGO = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'logo.png')  # Ahmad's gauge logo
+LOGO = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'logo.png')  # app logo
 
 
 def app_icon(n=256):

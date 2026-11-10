@@ -25,9 +25,9 @@ $promoted = 0
 for ($i = 0; $i -lt 20 -and $promoted -lt 2; $i++) {
     Start-Sleep -Milliseconds 500
     $promoted = 0
-    foreach ($k in Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings') {
+    foreach ($k in Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue) {  # no such key on Windows 10
         $p = Get-ItemProperty $k.PSPath
-        if ($p.ExecutablePath -like '*\usage-tray\dist\AIUsage\AIUsage.exe') {
+        if ($p.ExecutablePath -eq $exe) {
             if ($null -eq $p.IsPromoted) { Set-ItemProperty $k.PSPath -Name IsPromoted -Value 1 -Type DWord }
             $promoted++
         }

@@ -20,7 +20,7 @@ from pystray._win32 import Icon as Win32Icon
 from . import draw, limits as L
 
 APP = 'AI Usage'
-REFRESH_SECS = 5  # Ahmad: every 5 s. Cheap because both CLIs stay running between checks (limits.Session)
+REFRESH_SECS = 5  # checks every 5 s. Cheap because both CLIs stay running between checks (limits.Session)
 MAX_BACKOFF_SECS = 300  # when checks keep failing, wait up to 5 min between tries
 HEALTH_SECS = 600  # a health line in app.log 1 min after start, then every 10 min, and on Close
 NAMES = {'claude': 'Claude Code', 'codex': 'Codex'}
