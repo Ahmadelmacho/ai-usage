@@ -34,7 +34,7 @@ def fake_checks(monkeypatch, tmp_path):
     monkeypatch.setattr(L, 'fetch_claude_dated', lambda: (L.fetch_claude(), time.time()))  # not ~/.claude.json
     monkeypatch.setattr(A, 'CACHE', str(tmp_path / 'last.json'))
     monkeypatch.setattr(A, 'REFRESH_SECS', 60)  # keep the automatic checks out of the scripted steps below
-    monkeypatch.setattr(A.update, 'check', lambda: None)  # never ask the real GitHub
+    monkeypatch.setattr(A.update, 'check', lambda **kw: None)  # never ask the real GitHub
     return calls, answers, tmp_path
 
 
@@ -210,7 +210,7 @@ def test_update_shows_only_when_newer(fake_checks, monkeypatch):
 
     def nothing_yet():
         app.q.put('open')
-        assert menu_texts() == ['Refresh', 'Open', 'Close']
+        assert menu_texts() == ['Check for updates', 'Refresh', 'Open', 'Close']
 
     def no_link():
         assert 'update' not in app.hits and 'refresh' in app.hits
@@ -284,3 +284,65 @@ def test_menu_rebuild_waits_while_the_menu_is_open(monkeypatch):
     assert built == [1]  # rebuilt once it closed
     icon._on_rebuild_menu(0, 0)
     assert built == [1, 1]
+
+
+def test_check_for_updates_by_hand(fake_checks, monkeypatch):
+    """Menu item and window button: one check at a time, off the window thread, then a short note or the update."""
+    gate, calls = threading.Event(), []
+    results = iter([None, OSError('offline'), 'v9.0.0'])
+
+    def check(strict=False):
+        calls.append(threading.current_thread() is threading.main_thread())
+        gate.wait(5)
+        r = next(results)
+        if isinstance(r, Exception):
+            raise r
+        return r
+    monkeypatch.setattr(A.update, 'check', check)
+    monkeypatch.setattr(A, 'NOTE_MS', 600)
+    app = A.App(start_hidden=True)
+    item = next(i for i in app.icons['claude'].menu.items if str(i) == 'Check for updates')
+
+    def button_text():
+        return app.check_text() if 'check' in app.hits else None
+
+    def click_button():
+        x0, y0, x1, y1 = app.hits['check']
+        app.label.event_generate('<Button-1>', x=(x0 + x1) // 2, y=(y0 + y1) // 2)
+
+    def menu_click():
+        app.q.put('open')
+        item(app.icons['claude'])  # as pystray calls it
+
+    def checking():
+        assert calls == [False]  # ran once, not on the window thread
+        assert str(item) == 'Checking…' and button_text() == 'Checking…'
+        click_button()
+        item(app.icons['codex'])  # second clicks while it runs
+
+    def release():
+        gate.set()
+
+    def up_to_date():
+        assert calls == [False]  # the second clicks did nothing
+        assert str(item) == f'Up to date (v{A.__version__})' == button_text()
+
+    def back_to_idle():
+        assert str(item) == 'Check for updates' == button_text()
+        click_button()
+
+    def offline():
+        assert len(calls) == 2
+        assert str(item) == "Couldn't check" == button_text()
+
+    def offline_again_idle():
+        assert button_text() == 'Check for updates'
+        click_button()
+
+    def newer():
+        assert len(calls) == 3
+        assert app.update_tag == 'v9.0.0' and 'update' in app.hits and 'check' not in app.hits  # link takes its place
+        assert [str(i) for i in app.icons['claude'].menu.items if i.visible][:2] == ['Update to v9.0.0', 'Check for updates']
+
+    drive(app, [(300, menu_click), (400, checking), (200, release), (400, up_to_date), (700, back_to_idle),
+                (400, offline), (700, offline_again_idle), (400, newer)])

@@ -17,12 +17,13 @@ from pystray import Menu, MenuItem
 from pystray._util import win32
 from pystray._win32 import Icon as Win32Icon
 
-from . import draw, limits as L, update
+from . import __version__, draw, limits as L, update
 
 APP = 'AI Usage'
 REFRESH_SECS = 5  # checks every 5 s. Cheap because both CLIs stay running between checks (limits.Session)
 MAX_BACKOFF_SECS = 300  # when checks keep failing, wait up to 5 min between tries
 UPDATE_FIRST_SECS, UPDATE_SECS = 60, 6 * 3600  # update check 1 min after start, then every 6 hours
+NOTE_MS = 4000  # how long "Up to date" / "Couldn't check" stays after a check by hand
 HEALTH_SECS = 600  # a health line in app.log 1 min after start, then every 10 min, and on Close
 NAMES = {'claude': 'Claude Code', 'codex': 'Codex'}
 DATA = L._work_dir()  # %LOCALAPPDATA%\AIUsage, made here at import
@@ -156,6 +157,9 @@ class App:
         self.placed = False
         self.update_tag = None  # a newer release tag once update.check() finds one
         self.updater = None  # the update window's process, so a second click doesn't start a second installer
+        self.checking = False  # a "Check for updates" click is running, so a second click does nothing
+        self.check_note = None  # "Up to date (vX)" / "Couldn't check" for NOTE_MS after that check
+        self.note_job = None
 
         self.root = root = tk.Tk()
         root.withdraw()
@@ -174,6 +178,7 @@ class App:
 
         menu = Menu(MenuItem(lambda item: f'Update to {self.update_tag}', lambda: self.q.put('update'),
                              visible=lambda item: bool(self.update_tag)),
+                    MenuItem(lambda item: self.check_text(), lambda: self.q.put('check')),
                     MenuItem('Refresh', lambda: self.q.put('refresh')),
                     MenuItem('Open', lambda: self.q.put('open'), default=True),
                     Menu.SEPARATOR,
@@ -247,6 +252,24 @@ class App:
                 self.q.put(('newer', tag))
             wait = every
 
+    def _check_updates(self):
+        try:
+            self.q.put(('checked', update.check(strict=True), None))
+        except Exception:
+            self.q.put(('checked', None, "Couldn't check"))
+
+    def check_text(self):
+        return 'Checking…' if self.checking else self.check_note or 'Check for updates'
+
+    def _set_note(self, note):
+        self.check_note = note
+        if self.note_job:
+            self.root.after_cancel(self.note_job)
+        self.note_job = self.root.after(NOTE_MS, self._set_note, None) if note else None
+        for ic in self.icons.values():
+            ic.rebuild_menu()
+        self.update_ui()
+
     def interval(self, p):
         """5 s normally; doubles with each failure in a row, up to 5 min, so a broken login can't spin the CPU."""
         return min(MAX_BACKOFF_SECS, REFRESH_SECS * 2 ** min(self.sched[p]['fails'], 10))
@@ -264,6 +287,18 @@ class App:
                 return  # already running
             log.info('update to %s: starting the installer', self.update_tag)
             self.updater = update.start()
+        elif msg == 'check':
+            if self.checking:
+                return
+            self.checking = True
+            threading.Thread(target=self._check_updates, daemon=True).start()
+            self._set_note(None)
+        elif msg[0] == 'checked':
+            _, tag, err = msg
+            self.checking = False
+            if tag:
+                self.handle(('newer', tag))
+            self._set_note(err or (None if tag else f'Up to date (v{__version__})'))
         elif msg[0] == 'newer':
             if msg[1] != self.update_tag:
                 self.update_tag = msg[1]
@@ -386,11 +421,12 @@ class App:
                  for st in self.states.values() for r in st.rows]
         sig = (repr([(st.rows, st.error, L.stale(st, now)) for st in self.states.values()]), shown,
                [st.checked_at and L.clock(st.checked_at) for st in self.states.values()], busy, w, h, s, int(now // 60),
-               self.update_tag)
+               self.update_tag, self.check_text())
         if sig == self.drawn:
             return
         content_h = round(draw.window_height(self.states, now) * s)
-        img, self.hits = draw.render_window(self.states, now, w / s, s, busy, h / s, self.update_tag)
+        img, self.hits = draw.render_window(self.states, now, w / s, s, busy, h / s, self.update_tag,
+                                              self.check_text())
         self._photo = ImageTk.PhotoImage(img, master=self.root)
         self.label.configure(image=self._photo)
         self.drawn = sig  # only once drawn, so a failed render is retried
@@ -451,9 +487,11 @@ class App:
             self.refresh(manual=True)
         elif self._hit(e, 'update'):
             self.q.put('update')
+        elif self._hit(e, 'check'):
+            self.q.put('check')
 
     def on_motion(self, e):
-        self.label.configure(cursor='hand2' if self._hit(e) or self._hit(e, 'update') else '')
+        self.label.configure(cursor='hand2' if any(self._hit(e, n) for n in ('refresh', 'update', 'check')) else '')
 
     # ---------- lifecycle ----------
 

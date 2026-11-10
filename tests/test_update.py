@@ -100,3 +100,11 @@ def test_start_without_breakaway_when_a_job_refuses_it():
             raise PermissionError(5, 'Access is denied')
     update.start(popen)
     assert len(calls) == 2 and not calls[1] & update.CREATE_BREAKAWAY_FROM_JOB
+
+
+def test_strict_check_raises_on_failure_but_not_when_up_to_date(api):
+    api.body = release('v1.0.0')
+    assert update.check(api.url, '1.0.0', strict=True) is None
+    api.status, api.body = 404, b'{"message": "Not Found"}'
+    with pytest.raises(Exception):
+        update.check(api.url, '1.0.0', strict=True)

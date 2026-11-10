@@ -16,6 +16,8 @@ The same command updates an installed copy. It downloads the latest release's `A
 
 The app checks for a new release 1 minute after it starts and then every 6 hours. When one is out, the tray menu shows **Update to vX.Y.Z** and the window shows the same link by its title. Click it: a PowerShell window runs the command above and the app restarts on the new version.
 
+To check now, choose **Check for updates** in the tray menu, or click the small **Check for updates** button by the window's title. It shows "Up to date" or "Couldn't check" for a few seconds, or the **Update to vX.Y.Z** link when one is out.
+
 Releasing: set `__version__` in `usage_tray/__init__.py`, commit, then push the tag (`git tag v1.0.1; git push origin v1.0.1`). `.github/workflows/release.yml` tests, builds and publishes the release.
 
 ## What you need
@@ -28,7 +30,7 @@ Releasing: set `__version__` in `usage_tray/__init__.py`, commit, then push the 
 
 - **Tray:** two numbers next to the clock. Orange = Claude weekly % left. White = Codex 5-hour % left (or the weekly one, on a Codex plan without a 5-hour limit; the hover text names it). Amber badge at 25% or less, red at 10% or less, `–` before the first check.
 - **Hover** a number: that provider's rows, reset countdowns and check time (Windows caps hover text at 127 characters).
-- **Left-click** a number: open the window. **Right-click:** Refresh / Open / Close. Close quits; the window's X only hides it.
+- **Left-click** a number: open the window. **Right-click:** Update to vX.Y.Z (only when one is out) / Check for updates / Refresh / Open / Close. Close quits; the window's X only hides it.
 - Checks every 5 seconds. A provider that fails backs off on its own (10 s, 20 s ... up to 5 minutes) and keeps showing its last good numbers. Those are kept in `%LOCALAPPDATA%\AIUsage\last.json`; errors go to `app.log` there.
 - Maximize works: the window fills the screen with the cards in a centered column.
 

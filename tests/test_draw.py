@@ -35,6 +35,19 @@ def test_maximized_window_is_filled_and_centered(scale):
     assert img.getpixel((10, 700)) == bg and img.getpixel((2550, 1390)) == bg
 
 
+@pytest.mark.parametrize('text', ['Check for updates', 'Checking…', 'Up to date (v10.10.10)', "Couldn't check"])
+def test_check_button_fits_by_the_title_and_moves_nothing(text):
+    st = states()
+    plain, _ = draw.render_window(st, NOW, draw.W_MIN, 1.0)
+    img, hits = draw.render_window(st, NOW, draw.W_MIN, 1.0, check=text)
+    assert img.size == plain.size  # pushes nothing down
+    x0, y0, x1, y1 = hits['check']
+    assert 110 < x0 < x1 < 320 and 17 <= y0 < y1 <= 47  # by the title, clear of "Checked 12:00 PM" and refresh
+    assert img.crop((0, 60, img.width, img.height)).tobytes() == plain.crop((0, 60, img.width, img.height)).tobytes()
+    _, hits = draw.render_window(st, NOW, draw.W_MIN, 1.0, update='v9.0.0', check=text)
+    assert 'check' not in hits and 'update' in hits  # an update link takes the button's place
+
+
 def test_window_never_narrower_than_minimum():
     img, _ = draw.render_window(states(), NOW, 100, 1.0)
     assert img.width == draw.W_MIN
