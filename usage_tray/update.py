@@ -28,8 +28,9 @@ def newer(tag, current=__version__):
     return bool(a and b) and a > b
 
 
-def check(api=API, current=__version__):
-    """The latest release tag when it is newer than this app, else None. Never raises."""
+def check(api=API, current=__version__, strict=False):
+    """The latest release tag when it is newer than this app, else None. Never raises, unless strict
+    (a check the user asked for, so they can be told it failed)."""
     req = urllib.request.Request(f'{api}/repos/{REPO}/releases/latest',
                                  headers={'User-Agent': 'ai-usage-updater', 'Accept': 'application/vnd.github+json'})
     try:
@@ -40,6 +41,8 @@ def check(api=API, current=__version__):
         tag = rel.get('tag_name')
     except Exception as e:  # offline, 404 (no release yet), rate limit, bad JSON: just try again later
         log.info('update check failed: %s', e)
+        if strict:
+            raise
         return None
     return tag if newer(tag, current) else None
 

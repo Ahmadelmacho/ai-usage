@@ -198,16 +198,17 @@ def window_height(states, now=None):
 MAX_W = 960  # content column width on a big or maximized window, like T3's centered panel
 
 
-def render_window(states, now, width=640, scale=1.0, busy=False, height=0, update=None):
+def render_window(states, now, width=640, scale=1.0, busy=False, height=0, update=None, check=None):
     """states: {'codex': ProviderState, 'claude': ProviderState} in display order. width/height = window size
     in logical pixels; content is a column up to MAX_W wide, centered, on a background that fills the window.
 
     update: a newer release tag, shown as an "Update to vX" link by the title.
+    check: else, the text of a small "Check for updates" button in that place (None: no button).
 
-    Returns (image at screen pixels, {'refresh': (x0, y0, x1, y1), 'update': ...} in screen pixels).
+    Returns (image at screen pixels, {'refresh': (x0, y0, x1, y1), 'update' or 'check': ...} in screen pixels).
     """
     full_w = max(W_MIN, width)
-    content, hits = _render_content(states, now, min(full_w, MAX_W), scale, busy, update)
+    content, hits = _render_content(states, now, min(full_w, MAX_W), scale, busy, update, check)
     full = (round(full_w * scale), max(content.height, round(height * scale)))
     if full == content.size:
         return content, hits
@@ -217,7 +218,7 @@ def render_window(states, now, width=640, scale=1.0, busy=False, height=0, updat
     return img, {name: (x0 + ox, y0, x1 + ox, y1) for name, (x0, y0, x1, y1) in hits.items()}
 
 
-def _render_content(states, now, width, scale, busy, update=None):
+def _render_content(states, now, width, scale, busy, update=None, check=None):
     height = window_height(states, now)
     k = scale * SS
     img = Image.new('RGB', (round(width * k), round(height * k)), BG)
@@ -232,6 +233,13 @@ def _render_content(states, now, width, scale, busy, update=None):
         lx = PAD + p.width('Usage limits', title) + 14
         p.text(lx, 32, text, f, LINK, anchor='lm')
         hits['update'] = (lx - 4, 20, lx + p.width(text, f) + 4, 44)
+    elif check:
+        f = font('segoeui.ttf', 12 * k)
+        bx = PAD + p.width('Usage limits', title) + 14
+        btn_c = (bx, 21, bx + p.width(check, f) + 20, 43)
+        p.rrect(*btn_c, 6, outline=BORDER)
+        p.text(bx + 10, 32, check, f, DIM if check == 'Checking…' else MUTED, anchor='lm')
+        hits['check'] = btn_c
     bx1 = width - PAD
     btn = (bx1 - 30, 17, bx1, 47)
     p.rrect(*btn, 6, outline=BORDER)
