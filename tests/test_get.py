@@ -2,6 +2,7 @@
 import hashlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import threading
@@ -59,9 +60,10 @@ def github():
     srv.server_close()
 
 
-def get(api, dest, shell='powershell.exe'):
+def get(api, dest, shell='powershell.exe', env=None):
     out = subprocess.run([shell, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(ROOT / 'get.ps1'),
-                          '-Api', api, '-Dest', str(dest), '-CopyOnly'], capture_output=True, text=True, timeout=120)
+                          '-Api', api, '-Dest', str(dest), '-CopyOnly'], capture_output=True, text=True, timeout=120,
+                         env=env)
     return out.stdout + out.stderr
 
 
@@ -123,3 +125,18 @@ def test_works_through_irm_iex(github, tmp_path):
     assert 'Install failed' not in out.stdout + out.stderr, out.stdout + out.stderr
     assert (dest / 'AIUsage.exe').read_bytes() == b'fake exe v2'
     assert out.stdout.strip().endswith('Continue')  # 'Stop' did not leak into the caller's shell
+
+
+@pytest.mark.skipif(shutil.which('pwsh.exe') is None, reason='PowerShell 7 not installed')
+def test_windows_powershell_under_a_pwsh7_module_path(github, tmp_path):
+    """The app started from a pwsh 7 terminal hands pwsh 7's PSModulePath to Windows PowerShell, which then
+    loads pwsh 7's script modules (Get-FileHash failed there). get.ps1 must still install."""
+    pwsh_path = subprocess.run(['pwsh.exe', '-NoProfile', '-Command', '$env:PSModulePath'],
+                               capture_output=True, text=True, timeout=60).stdout.strip()
+    assert 'PowerShell' in pwsh_path
+    env = {k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'}
+    env['PSModulePath'] = pwsh_path
+    dest = tmp_path / 'AIUsage'
+    out = get(github.url, dest, env=env)
+    assert 'Install failed' not in out, out
+    assert (dest / 'AIUsage.exe').read_bytes() == b'fake exe v2'

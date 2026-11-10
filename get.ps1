@@ -21,9 +21,14 @@ param([string]$Api = 'https://api.github.com', [string]$Dest, [switch]$CopyOnly)
         New-Item -ItemType Directory $tmp | Out-Null
         $zip = Join-Path $tmp 'AIUsage.zip'
         Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $zip -Headers @{ 'User-Agent' = 'ai-usage-installer' }
-        $got = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+        # .NET, not Get-FileHash/Expand-Archive: those are script modules, and Windows PowerShell started under a
+        # pwsh 7 PSModulePath (e.g. by an app launched from a pwsh 7 terminal) loads pwsh 7's copies, which fail
+        $stream = [IO.File]::OpenRead($zip)
+        try { $got = -join ([Security.Cryptography.SHA256]::Create().ComputeHash($stream) | ForEach-Object { $_.ToString('x2') }) }
+        finally { $stream.Dispose() }
         if ($got -ne $want) { throw "the download is damaged or changed (SHA-256 $got, expected $want). Nothing was installed." }
-        Expand-Archive -LiteralPath $zip -DestinationPath "$tmp\app"
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip, "$tmp\app")
         $install = @(Get-ChildItem -LiteralPath "$tmp\app" -Recurse -Filter 'install.ps1')[0]
         if (-not $install) { throw 'the zip has no install.ps1' }
         # A child PowerShell with Bypass: the default policy (Restricted) would refuse to run the .ps1 file in this one

@@ -55,7 +55,10 @@ def start(popen=subprocess.Popen):
     argv = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', WINDOW]
     flags = CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP
     cwd = tempfile.gettempdir()  # never the install folder, which the installer replaces
+    # without PSModulePath, Windows PowerShell builds its own; a pwsh 7 one (app started from a pwsh 7 terminal)
+    # makes it load pwsh 7's modules, and their commands fail
+    env = {k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'}
     try:
-        return popen(argv, creationflags=flags | CREATE_BREAKAWAY_FROM_JOB, cwd=cwd, close_fds=True)
+        return popen(argv, creationflags=flags | CREATE_BREAKAWAY_FROM_JOB, cwd=cwd, close_fds=True, env=env)
     except OSError:  # a job that forbids breakaway refuses the flag; the app is in no job of ours anyway
-        return popen(argv, creationflags=flags, cwd=cwd, close_fds=True)
+        return popen(argv, creationflags=flags, cwd=cwd, close_fds=True, env=env)

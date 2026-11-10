@@ -89,6 +89,7 @@ def test_start_runs_the_install_command_in_its_own_window():
     assert update.COMMAND == 'irm https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/main/get.ps1 | iex'
     assert kw['creationflags'] & update.CREATE_NEW_CONSOLE and kw['creationflags'] & update.CREATE_BREAKAWAY_FROM_JOB
     assert kw['cwd'] and kw['close_fds']
+    assert 'PATH' in {k.upper() for k in kw['env']} and 'PSMODULEPATH' not in {k.upper() for k in kw['env']}
 
 
 def test_start_without_breakaway_when_a_job_refuses_it():
