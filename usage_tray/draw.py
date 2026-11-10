@@ -106,18 +106,14 @@ def pace_icon(p, x, y, size, kind, color):
     p.line([(x + a * s, y + b * s) for a, b in head], color, w)
 
 
-def claude_glyph(p, cx, cy, size):
-    """A plain dot in the provider colour: no brand mark."""
-    r = size * 0.3
-    p.rrect(cx - r, cy - r, cx + r, cy + r, r, fill=CLAUDE)
+LOGOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'logos')  # claude.png, codex.png: 64 px marks
 
 
-def codex_glyph(p, cx, cy, size, color='#b9b9bf'):
-    """A terminal prompt in a rounded square: plain, and clearly not Claude's star."""
-    h, w = size / 2, size * 0.09
-    p.rrect(cx - h, cy - h, cx + h, cy + h, size * 0.22, outline=color, width=w * 1.1)
-    p.line([(cx - h * 0.45, cy - h * 0.35), (cx - h * 0.05, cy), (cx - h * 0.45, cy + h * 0.35)], color, w)
-    p.line([(cx + h * 0.1, cy + h * 0.38), (cx + h * 0.5, cy + h * 0.38)], color, w)
+def provider_logo(p, prov, cx, cy, size):
+    """The provider's own logo, size logical px square, centered on (cx, cy)."""
+    n = round(size * p.k)
+    im = Image.open(os.path.join(LOGOS, f'{prov}.png')).convert('RGBA').resize((n, n), Image.LANCZOS)
+    p.img.paste(im, (round(cx * p.k - n / 2), round(cy * p.k - n / 2)), im)
 
 
 # ---------- the window ----------
@@ -251,7 +247,7 @@ def _render_content(states, now, width, scale, busy, update=None, check=None):
     y = 64
     names = {'codex': 'Codex', 'claude': 'Claude'}
     for prov, st in states.items():
-        (claude_glyph if prov == 'claude' else codex_glyph)(p, PAD + 9, y + 11, 17)
+        provider_logo(p, prov, PAD + 9, y + 11, 17)
         p.text(PAD + 26, y + 11, names[prov], font('seguisb.ttf', 15.5 * k), TEXT, anchor='lm')
         y += 32
         if st.error:

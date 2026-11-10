@@ -9,6 +9,7 @@ Get-Process AIUsage -ErrorAction SilentlyContinue | Stop-Process -Force  # the e
 & "$PSScriptRoot\.venv\Scripts\pyinstaller.exe" --noconfirm --clean --windowed --log-level WARN `
     --name AIUsage --icon "$PSScriptRoot\build\app.ico" `
     --add-data "$PSScriptRoot\usage_tray\logo.png;usage_tray" `
+    --add-data "$PSScriptRoot\usage_tray\logos;usage_tray\logos" `
     --distpath "$PSScriptRoot\dist" --workpath "$PSScriptRoot\build\work" --specpath "$PSScriptRoot\build" `
     "$PSScriptRoot\main.pyw"
 if ($LASTEXITCODE) { throw 'pyinstaller failed' }

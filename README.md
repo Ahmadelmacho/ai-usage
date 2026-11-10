@@ -3,6 +3,8 @@
 Windows tray app that shows how much of your Claude Code and Codex plan limits is left, as two numbers next to the clock.
 
 Not made by or affiliated with Anthropic or OpenAI.
+Claude and Codex logos are trademarks of Anthropic and OpenAI.
+Logo images from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT, see `usage_tray/logos/LICENSE`).
 
 ## Install and update
 

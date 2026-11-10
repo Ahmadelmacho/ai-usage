@@ -1,4 +1,7 @@
+import os
+
 import pytest
+from PIL import Image
 
 from usage_tray import draw, limits as L
 
@@ -105,3 +108,10 @@ def test_app_icon_is_the_logo_with_clear_corners(n):
     img = draw.app_icon(n)
     assert img.size == (n, n) and img.mode == 'RGBA'
     assert img.getpixel((0, 0))[3] == 0 and img.getpixel((n // 2, n // 2))[3] > 200
+
+
+@pytest.mark.parametrize('prov', ['claude', 'codex'])
+def test_provider_logo_files_load(prov):
+    img = Image.open(os.path.join(draw.LOGOS, f'{prov}.png'))
+    assert img.size == (64, 64) and img.mode == 'RGBA'
+    assert img.getpixel((0, 0))[3] == 0 and img.getpixel((32, 32))[3] == 255  # clear corner, solid middle
