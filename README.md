@@ -70,10 +70,12 @@ Needs Python 3.13.
 
 ```powershell
 py -3.13 -m venv .venv
-.\.venv\Scripts\pip install -r requirements.txt
+.\.venv\Scripts\pip install --require-hashes -r requirements.lock
 .\build.ps1      # makes dist\AIUsage\AIUsage.exe (stops a running copy first)
 .\install.ps1    # Start menu + startup shortcuts, starts it, shows both numbers on the taskbar once
 ```
+
+`requirements.lock` pins every package with its hash (the release build installs only these). After changing `requirements.txt`, remake it with pip-tools on Windows and Python 3.13: `pip-compile --generate-hashes --allow-unsafe --strip-extras --no-emit-index-url --output-file=requirements.lock requirements.txt`.
 
 Tests:
 
