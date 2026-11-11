@@ -237,18 +237,17 @@ def test_update_shows_only_when_newer(fake_checks, monkeypatch):
 def test_watch_updates_waits_then_repeats(monkeypatch):
     import queue
     found = iter([None, 'v2.0.0'])
-    stop = threading.Event()
+    monkeypatch.setattr(A.update, 'check', lambda: next(found))
 
-    def check():
-        tag = next(found, None)
-        if tag:
-            stop.set()
-        return tag
-    monkeypatch.setattr(A.update, 'check', check)
+    class Stop:  # records each wait instead of sleeping: a timed wait on Windows can end a clock tick early
+        waits = []
+
+        def wait(self, secs):
+            self.waits.append(secs)
+            return len(self.waits) > 2  # stop after the second check
     fake = type('Fake', (), {'q': queue.Queue()})()
-    t0 = time.time()
-    A.App.watch_updates(fake, first=0.2, every=0.1, stop=stop)
-    assert time.time() - t0 >= 0.3
+    A.App.watch_updates(fake, first=60, every=6 * 3600, stop=Stop())
+    assert Stop.waits == [60, 6 * 3600, 6 * 3600]  # waits before the first check, then between checks
     assert fake.q.get_nowait() == ('newer', 'v2.0.0') and fake.q.empty()
 
 
