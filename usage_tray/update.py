@@ -3,9 +3,12 @@ import json
 import logging
 import os
 import re
+import ssl
 import subprocess
 import tempfile
 import urllib.request
+
+import truststore
 
 from . import __version__
 
@@ -15,6 +18,9 @@ GET_PS1 = f'https://raw.githubusercontent.com/{REPO}/main/get.ps1'
 COMMAND = f"irm {GET_PS1} | iex"  # the README's install and update command
 WINDOW = COMMAND + "; Read-Host 'Press Enter to close'"  # the app's update window stays until read
 log = logging.getLogger('ai-usage')
+# Windows' own certificate check. A clean Windows PC ships few root certificates and fetches the others only when
+# Windows' own check asks; Python's bundled OpenSSL never asks, so it failed on GitHub's (CERTIFICATE_VERIFY_FAILED).
+TLS = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
 
 
 def parse(tag):
@@ -34,7 +40,7 @@ def check(api=API, current=__version__, strict=False):
     req = urllib.request.Request(f'{api}/repos/{REPO}/releases/latest',
                                  headers={'User-Agent': 'ai-usage-updater', 'Accept': 'application/vnd.github+json'})
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
+        with urllib.request.urlopen(req, timeout=10, context=TLS) as r:
             rel = json.load(r)
         if rel.get('draft') or rel.get('prerelease'):
             return None

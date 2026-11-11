@@ -109,3 +109,17 @@ def test_strict_check_raises_on_failure_but_not_when_up_to_date(api):
     api.status, api.body = 404, b'{"message": "Not Found"}'
     with pytest.raises(Exception):
         update.check(api.url, '1.0.0', strict=True)
+
+
+def test_check_verifies_certificates_with_windows(monkeypatch):
+    """A clean Windows PC holds few root certificates and fetches the rest only when Windows' own check asks for
+    them, so Python's bundled OpenSSL failed every check there (CERTIFICATE_VERIFY_FAILED, seen on a fresh VM)."""
+    import truststore
+    seen = {}
+
+    def urlopen(req, timeout, context=None):
+        seen['context'] = context
+        raise OSError('stop here')
+    monkeypatch.setattr(update.urllib.request, 'urlopen', urlopen)
+    update.check()
+    assert isinstance(seen['context'], truststore.SSLContext)
