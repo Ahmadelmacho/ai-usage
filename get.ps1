@@ -2,9 +2,12 @@
 #   irm https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/main/get.ps1 | iex
 # Downloads AIUsage.zip, checks its SHA-256 against the digest GitHub lists for it, unzips it and runs
 # the install.ps1 inside (which stops the old app, swaps the folder in and starts the new one).
-# -Api, -Dest and -CopyOnly are for tests/test_get.py: a fake API, and install.ps1's test-only switches.
-param([string]$Api = 'https://api.github.com', [string]$Dest, [switch]$CopyOnly)
-& {  # own scope, so 'Stop' and the progress setting don't leak into the shell that ran irm | iex
+# No param() block: under irm | iex it would run in the user's own shell and reset their $Dest or $Api.
+& {  # own scope, so 'Stop', the progress setting and these variables don't leak into the shell that ran irm | iex
+    # For tests/test_get.py only: a fake API, and install.ps1's test-only -Dest and -CopyOnly
+    $Api = if ($env:AIUSAGE_TEST_API) { $env:AIUSAGE_TEST_API } else { 'https://api.github.com' }
+    $Dest = $env:AIUSAGE_TEST_DEST
+    $CopyOnly = $env:AIUSAGE_TEST_COPYONLY -eq '1'
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'  # Windows PowerShell 5.1 downloads far slower with the progress bar
     $tmp = $null

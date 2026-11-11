@@ -14,9 +14,7 @@ from . import __version__
 
 REPO = 'Ahmadelmacho/ai-usage'
 API = 'https://api.github.com'
-GET_PS1 = f'https://raw.githubusercontent.com/{REPO}/main/get.ps1'
-COMMAND = f"irm {GET_PS1} | iex"  # the README's install and update command
-WINDOW = COMMAND + "; Read-Host 'Press Enter to close'"  # the app's update window stays until read
+offered = None  # the newer tag check() last found: the update click runs get.ps1 from that release, not from main
 log = logging.getLogger('ai-usage')
 # Windows' own certificate check. A clean Windows PC ships few root certificates and fetches the others only when
 # Windows' own check asks; Python's bundled OpenSSL never asks, so it failed on GitHub's (CERTIFICATE_VERIFY_FAILED).
@@ -50,7 +48,11 @@ def check(api=API, current=__version__, strict=False):
         if strict:
             raise
         return None
-    return tag if newer(tag, current) else None
+    if not newer(tag, current):
+        return None
+    global offered
+    offered = tag
+    return tag
 
 
 CREATE_NEW_CONSOLE = 0x00000010
@@ -58,10 +60,14 @@ CREATE_NEW_PROCESS_GROUP = 0x00000200
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 
 
-def start(popen=subprocess.Popen):
-    """Run the install command in its own visible window. The installer stops this app and starts the new one,
-    so the PowerShell must outlive this app: its own console and process group, out of any job the app may be in."""
-    argv = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', WINDOW]
+def start(popen=subprocess.Popen, tag=None):
+    """Run get.ps1 of the offered release (tag, else the one check() found) in its own visible window. The installer
+    stops this app and starts the new one, so the PowerShell must outlive this app: its own console and process
+    group, out of any job the app may be in."""
+    url = f'https://raw.githubusercontent.com/{REPO}/{(tag or offered or "main").strip()}/get.ps1'  # check() passed it parse()
+    ps = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'WindowsPowerShell', 'v1.0',
+                      'powershell.exe')  # by full path: never a powershell.exe in the current folder or on PATH
+    argv = [ps, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', f"irm {url} | iex; Read-Host 'Press Enter to close'"]
     flags = CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP
     cwd = tempfile.gettempdir()  # never the install folder, which the installer replaces
     # without PSModulePath, Windows PowerShell builds its own; a pwsh 7 one (app started from a pwsh 7 terminal)

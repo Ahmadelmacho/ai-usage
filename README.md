@@ -14,9 +14,9 @@ Paste this into PowerShell (no admin, no Python needed):
 irm https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/main/get.ps1 | iex
 ```
 
-The same command updates an installed copy. It downloads the latest release's `AIUsage.zip`, checks its SHA-256 against the one GitHub lists, and runs the installer inside, which stops the old app, swaps in the new one and starts it. A failed update keeps the old app.
+The same command updates an installed copy. It downloads the latest release's `AIUsage.zip`, checks its SHA-256 against the one GitHub lists, and runs the installer inside, which stops the old app, swaps in the new one and starts it. A failed update puts the old app back and starts it. An update never adds back the start at sign-in if you removed it.
 
-The app checks for a new release 1 minute after it starts and then every 6 hours. When one is out, the tray menu shows **Update to vX.Y.Z** and the window shows the same link by its title. Click it: a PowerShell window runs the command above and the app restarts on the new version.
+The app checks for a new release 1 minute after it starts and then every 6 hours. When one is out, the tray menu shows **Update to vX.Y.Z** and the window shows the same link by its title. Click it: a PowerShell window runs the command above, with the `get.ps1` of that release instead of `main`, and the app restarts on the new version.
 
 To check now, choose **Check for updates** in the tray menu, or click the small **Check for updates** button by the window's title. It shows "Up to date" or "Couldn't check" for a few seconds, or the **Update to vX.Y.Z** link when one is out.
 
@@ -85,7 +85,7 @@ $env:LIVE=1; .\.venv\Scripts\python -m pytest -q          # also the live tests 
 
 `tests\capture_fixtures.py` saves real CLI answers to `tests\fixtures\local\` (ignored by git, since they show your plan and use).
 
-To share a build: `.\build.ps1; .\pack.ps1` makes `dist\AIUsage.zip`. The other person extracts it and double-clicks `Install.cmd` (`share\install.ps1`): it copies the app to `%LOCALAPPDATA%\Programs\AIUsage`, adds the same shortcuts and starts it. No admin, no Python.
+To share a build: `.\build.ps1; .\pack.ps1` makes `dist\AIUsage.zip`. The other person extracts it and double-clicks `Install.cmd` (`share\install.ps1`): it copies the app to `%LOCALAPPDATA%\Programs\AIUsage`, adds the same shortcuts (the startup one on a first install only) and starts it. No admin, no Python.
 
 Code: `usage_tray/limits.py` (CLI checks, parsing, text), `usage_tray/draw.py` (Pillow pictures), `usage_tray/app.py` (window, tray icons, timer). Logo: `usage_tray/logo.png`.
 

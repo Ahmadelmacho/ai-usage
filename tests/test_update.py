@@ -1,5 +1,6 @@
 """update.py: version compare, check() against a fake GitHub API on 127.0.0.1, and how the updater is started."""
 import json
+import ssl
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -81,12 +82,16 @@ def test_check_offline_is_none(api):
     assert update.check(url, '1.0.0') is None
 
 
-def test_start_runs_the_install_command_in_its_own_window():
+def test_start_runs_the_offered_release_in_its_own_window(api, monkeypatch):
+    monkeypatch.setenv('SystemRoot', r'C:\Win')
+    api.body = release('v9.0.0')
+    assert update.check(api.url, '1.0.0') == 'v9.0.0'
     calls = []
     update.start(lambda argv, **kw: calls.append((argv, kw)))
     (argv, kw), = calls
-    assert argv[0] == 'powershell.exe' and update.COMMAND in argv[-1]
-    assert update.COMMAND == 'irm https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/main/get.ps1 | iex'
+    # by full path, never a planted powershell.exe in the current folder; get.ps1 of the offered tag, not of main
+    assert argv[0] == r'C:\Win\System32\WindowsPowerShell\v1.0\powershell.exe'
+    assert argv[-1].startswith('irm https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/v9.0.0/get.ps1 | iex;')
     assert kw['creationflags'] & update.CREATE_NEW_CONSOLE and kw['creationflags'] & update.CREATE_BREAKAWAY_FROM_JOB
     assert kw['cwd'] and kw['close_fds']
     assert 'PATH' in {k.upper() for k in kw['env']} and 'PSMODULEPATH' not in {k.upper() for k in kw['env']}
@@ -123,3 +128,4 @@ def test_check_verifies_certificates_with_windows(monkeypatch):
     monkeypatch.setattr(update.urllib.request, 'urlopen', urlopen)
     update.check()
     assert isinstance(seen['context'], truststore.SSLContext)
+    assert seen['context'].verify_mode == ssl.CERT_REQUIRED and seen['context'].check_hostname is True

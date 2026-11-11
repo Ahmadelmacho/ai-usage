@@ -60,10 +60,15 @@ def github():
     srv.server_close()
 
 
+def overrides(api, dest, env=None):
+    """get.ps1's test overrides: the fake API, the test folder and copy only, never the real install."""
+    return {**(os.environ if env is None else env),
+            'AIUSAGE_TEST_API': api, 'AIUSAGE_TEST_DEST': str(dest), 'AIUSAGE_TEST_COPYONLY': '1'}
+
+
 def get(api, dest, shell='powershell.exe', env=None):
-    out = subprocess.run([shell, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(ROOT / 'get.ps1'),
-                          '-Api', api, '-Dest', str(dest), '-CopyOnly'], capture_output=True, text=True, timeout=120,
-                         env=env)
+    out = subprocess.run([shell, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(ROOT / 'get.ps1')],
+                         capture_output=True, text=True, timeout=120, env=overrides(api, dest, env))
     return out.stdout + out.stderr
 
 
@@ -110,21 +115,18 @@ def test_api_down_says_install_failed(github, tmp_path):
 
 
 def test_works_through_irm_iex(github, tmp_path):
-    """The README command pipes the script text into iex, where no parameters can be passed: run it that way,
-    with the defaults pointed at the fake server and the test folder."""
+    """The README command pipes the script text into iex, in the user's own shell: it must install, and leave that
+    shell's settings and variables (even ones named $Dest or $Api) as they were."""
     dest = tmp_path / 'AIUsage'
-    text = (ROOT / 'get.ps1').read_text(encoding='utf-8')
-    text = text.replace("$Api = 'https://api.github.com'", f"$Api = '{github.url}'")
-    text = text.replace('[string]$Dest,', f"[string]$Dest = '{dest}',").replace('[switch]$CopyOnly', '[switch]$CopyOnly = $true')
-    assert github.url in text and str(dest) in text and '$CopyOnly = $true' in text  # never the real install
-    script = tmp_path / 'served.ps1'
-    script.write_text(text, encoding='utf-8')
+    script = ROOT / 'get.ps1'
     out = subprocess.run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Restricted', '-Command',  # Windows' default
-                          f"Get-Content -Raw -LiteralPath '{script}' | iex; $ErrorActionPreference"],
-                         capture_output=True, text=True, timeout=120)
+                          "$Dest = 'D:/backup'; $Api = 'mine'; $CopyOnly = 'keep'; "
+                          f"Get-Content -Raw -LiteralPath '{script}' | iex; "
+                          "'|' + (@($ErrorActionPreference, $Dest, $Api, $CopyOnly) -join '|')"],
+                         capture_output=True, text=True, timeout=120, env=overrides(github.url, dest))
     assert 'Install failed' not in out.stdout + out.stderr, out.stdout + out.stderr
     assert (dest / 'AIUsage.exe').read_bytes() == b'fake exe v2'
-    assert out.stdout.strip().endswith('Continue')  # 'Stop' did not leak into the caller's shell
+    assert out.stdout.strip().endswith('|Continue|D:/backup|mine|keep')
 
 
 @pytest.mark.skipif(shutil.which('pwsh.exe') is None, reason='PowerShell 7 not installed')
