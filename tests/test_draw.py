@@ -148,3 +148,51 @@ def test_tray_number_takes_a_custom_color():
     assert img.tobytes() != draw.render_tray('84', 'ok', 'codex', 24).tobytes()
     badge = draw.render_tray('7', 'red', 'codex', 24, '#00ff00')
     assert badge.tobytes() == draw.render_tray('7', 'red', 'codex', 24).tobytes()  # low-limit badges stay as they are
+
+
+RESETS = [L.Reset('claude', 'weekly', 'Weekly reset', '', 1, NOW + 86400 * 8, 'g1'),
+          L.Reset('claude', 'full', 'Full reset', '', 1, None, 'g2')]
+
+
+def with_resets():
+    st = states()
+    st['claude'].resets = list(RESETS)
+    st['codex'].resets = [L.Reset('codex', 'codex', 'Codex reset', '', 1)]
+    return st
+
+
+@pytest.mark.parametrize('light', [False, True])
+@pytest.mark.parametrize('scale', [1.0, 1.5])
+def test_resets_line_and_use_links(scale, light):
+    draw.use_palette(light)
+    try:
+        st = with_resets()
+        assert draw.window_height(st) == draw.window_height(states()) + 2 * (10 + 22 + 22)
+        img, hits = draw.render_window(st, NOW, 640, scale)
+        assert img.height == round(draw.window_height(st) * scale)
+        uses = {k: v for k, v in hits.items() if k.startswith('use:')}
+        assert set(uses) == {'use:claude:weekly', 'use:claude:full', 'use:codex:codex'}
+        (cx0, cy0, cx1, cy1), (wx0, wy0, wx1, wy1) = uses['use:claude:full'], uses['use:claude:weekly']
+        assert wy0 == cy0 and wx1 < cx0  # one line, side by side
+        assert hits['use:codex:codex'][1] < wy0  # Codex comes first, as its cards do
+        link = tuple(int(draw.LINK[i:i + 2], 16) for i in (1, 3, 5))
+        box = img.crop(uses['use:claude:weekly'])
+        assert any(sum(abs(a - b) for a, b in zip(px, link)) < 60 for px in box.get_flattened_data())  # drawn in the link color
+    finally:
+        draw.use_palette(False)
+
+
+def test_no_resets_no_line():
+    _, hits = draw.render_window(states(), NOW, 640, 1.0)
+    assert not any(k.startswith('use:') for k in hits)
+
+
+def test_note_takes_the_links_place():
+    st = with_resets()
+    img, hits = draw.render_window(st, NOW, 640, 1.0, notes={'claude': 'Using a reset…'})
+    assert img.height == draw.window_height(st, notes={'claude': 'x'}) == draw.window_height(st)
+    assert 'use:codex:codex' in hits and not any(k.startswith('use:claude') for k in hits)
+    st['claude'].resets = []  # the last one used: the note still shows, on its own line
+    assert draw.window_height(st, notes={'claude': 'Reset used'}) == draw.window_height(st) + 10 + 22
+    img, hits = draw.render_window(st, NOW, 640, 1.0, notes={'claude': 'Reset used'})
+    assert img.height == draw.window_height(st, notes={'claude': 'Reset used'})

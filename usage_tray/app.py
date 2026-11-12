@@ -9,7 +9,8 @@ import tempfile
 import threading
 import time
 import tkinter as tk
-from tkinter import colorchooser
+import uuid
+from tkinter import colorchooser, messagebox
 from ctypes import wintypes
 from logging.handlers import RotatingFileHandler
 
@@ -25,6 +26,7 @@ REFRESH_SECS = 5  # checks every 5 s. Cheap because both CLIs stay running betwe
 MAX_BACKOFF_SECS = 300  # when checks keep failing, wait up to 5 min between tries
 UPDATE_FIRST_SECS, UPDATE_SECS = 60, 6 * 3600  # update check 1 min after start, then every 6 hours
 NOTE_MS = 4000  # how long "Up to date" / "Couldn't check" stays after a check by hand
+RESET_NOTE_MS = 6000  # how long "Reset used" (or why not) stays after a "Use a reset" click
 HEALTH_SECS = 600  # a health line in app.log 1 min after start, then every 10 min, and on Close
 NAMES = {'claude': 'Claude Code', 'codex': 'Codex'}
 DATA = L._work_dir()  # %LOCALAPPDATA%\AIUsage, made here at import
@@ -165,6 +167,11 @@ class App:
         self.prefs = S.load(SETTINGS)
         self.light = None  # the palette in use; apply_theme() sets it below
         self.settings_win = None
+        self.spending = None  # the provider whose reset is being spent; a second "Use" click waits for it
+        self.reset_notes = {}  # provider -> outcome text, for RESET_NOTE_MS
+        self.reset_jobs = {}
+        self.spend_keys = {}  # (provider, kind) -> (key, credit) of a spend not known to be settled; a retry reuses both
+        self.recheck = set()  # providers to check again once their running check ends (it started before a spend)
 
         self.root = root = tk.Tk()
         root.withdraw()
@@ -212,7 +219,7 @@ class App:
 
     def save_cache(self):
         data = json.dumps({p: s.to_json() for p, s in self.states.items()})
-        rows = json.dumps({p: s.to_json()['rows'] for p, s in self.states.items()})
+        rows = json.dumps({p: (s.to_json()['rows'], s.to_json()['resets']) for p, s in self.states.items()})
         if rows == self.saved and time.time() - self.saved_at < 300:
             return  # numbers unchanged: write at most every 5 minutes
         tmp = CACHE + '.tmp'
@@ -226,29 +233,44 @@ class App:
 
     # ---------- checking ----------
 
-    def refresh(self, manual=False, only=None):
+    def refresh(self, manual=False, only=None, force=None):
+        """force: ask Anthropic for Claude's resets now (default: on a check by hand)."""
         for p in only or self.states:
             s = self.sched[p]
             if s['busy']:
                 continue
             s['busy'], s['last'] = True, time.time()
-            threading.Thread(target=self._check, args=(p,), daemon=True).start()
+            threading.Thread(target=self._check, args=(p, manual if force is None else force), daemon=True).start()
         if manual:
             self.manual = True
             self.update_ui()
 
-    def _check(self, p):
+    def _check(self, p, force=False):
         t0 = time.time()
         try:
-            # Claude may answer with numbers Anthropic sent a while ago: keep their real time (None = unknown)
-            rows, sent_at = L.fetch_claude_dated() if p == 'claude' else (L.fetch_codex(), time.time())
-            self.q.put(('result', p, rows, None, sent_at, time.time() - t0))
+            if p == 'claude':
+                # Claude may answer with numbers Anthropic sent a while ago: keep their real time (None = unknown)
+                rows, sent_at = L.fetch_claude_dated()
+                resets = self._claude_resets(force)
+            else:
+                rows, resets = fetch_codex()
+                sent_at = time.time()
+            self.q.put(('result', p, rows, None, sent_at, time.time() - t0, resets))
         except L.ProbeError as e:
             log.warning('%s check failed: %s', p, e)
-            self.q.put(('result', p, None, str(e), time.time(), time.time() - t0))
+            self.q.put(('result', p, None, str(e), time.time(), time.time() - t0, None))
         except Exception:
             log.exception('%s check crashed', p)
-            self.q.put(('result', p, None, 'unexpected error (see app.log)', time.time(), time.time() - t0))
+            self.q.put(('result', p, None, 'unexpected error (see app.log)', time.time(), time.time() - t0, None))
+
+    @staticmethod
+    def _claude_resets(force):
+        """Claude's free resets (asks Anthropic at most every 5 min, or now on Refresh); None keeps the last ones."""
+        try:
+            return L.claude_resets(force=force)
+        except Exception:
+            log.exception('claude resets crashed')
+            return None
 
     def watch_updates(self, first=UPDATE_FIRST_SECS, every=UPDATE_SECS, stop=None):
         """Off the window thread: ask GitHub for a newer release, 1 min after start and then every 6 hours."""
@@ -316,13 +338,29 @@ class App:
                 for ic in self.icons.values():
                     ic.rebuild_menu()
                 self.update_ui()
+        elif msg[0] == 'spent':
+            _, p, kind, key, credit, outcome = msg
+            self.spending = None
+            log.info('%s reset: %s', p, outcome)
+            if outcome in L.SETTLED:
+                self.spend_keys.pop((p, kind), None)
+            else:  # it may have gone through: until we know, a retry must be the same spend
+                self.spend_keys[(p, kind)] = (key, credit)
+            if outcome in L.SPENT:  # that one is gone, whatever the next check says
+                self.states[p].resets = L.without_one(self.states[p].resets, kind)
+            self._reset_note(p, L.OUTCOMES.get(outcome, L.OUTCOMES['failed']))
+            if self.sched[p]['busy']:
+                self.recheck.add(p)
+            self.refresh(manual=True, only=[p], force=False)  # the Claude spend already asked its resets again
         elif msg[0] == 'result':
-            _, p, rows, err, ts, secs = msg
+            _, p, rows, err, ts, secs, resets = msg
             st, s, c = self.states[p], self.sched[p], self.counts[p]
             if rows is not None:
                 st.rows, st.checked_at, st.error = rows, L.numbers_time(st, rows, ts, time.time()), None
             else:
                 st.error = err
+            if resets is not None and p not in self.recheck:  # a check begun before a spend has old resets
+                st.resets = resets
             s['busy'] = False
             if rows is not None and s['fails']:
                 log.info('%s checks working again after %d failed', p, s['fails'])
@@ -332,6 +370,9 @@ class App:
             c['slowest'] = max(c['slowest'], secs)
             if not self.busy():
                 self.manual = False
+            if p in self.recheck:  # this check began before a spend: ask again for what is left now
+                self.recheck.discard(p)
+                self.refresh(manual=True, only=[p], force=False)
             self.save_cache()
             self.update_ui()
 
@@ -432,12 +473,13 @@ class App:
                  for st in self.states.values() for r in st.rows]
         sig = (repr([(st.rows, st.error, L.stale(st, now)) for st in self.states.values()]), shown,
                [st.checked_at and L.clock(st.checked_at) for st in self.states.values()], busy, w, h, s, int(now // 60),
-               self.update_tag, self.check_text())
+               self.update_tag, self.check_text(), repr([st.resets for st in self.states.values()]), self.notes())
         if sig == self.drawn:
             return
-        content_h = round(draw.window_height(self.states, now) * s)
+        notes = self.notes()
+        content_h = round(draw.window_height(self.states, now, notes) * s)
         img, self.hits = draw.render_window(self.states, now, w / s, s, busy, h / s, self.update_tag,
-                                              self.check_text())
+                                              self.check_text(), notes)
         self._photo = ImageTk.PhotoImage(img, master=self.root)
         self.label.configure(image=self._photo)
         self.drawn = sig  # only once drawn, so a failed render is retried
@@ -455,7 +497,7 @@ class App:
             self.placed = True
             s = self.scale()
             w = round(680 * s)
-            h = round(draw.window_height(self.states, time.time()) * s)
+            h = round(draw.window_height(self.states, time.time(), self.notes()) * s)
             work = work_area()
             margin = round(12 * s)
             root.geometry(f'{w}x{h}+{max(work.left, work.right - w - margin)}+{max(work.top, work.bottom - h - margin - round(32 * s))}')
@@ -501,10 +543,66 @@ class App:
             self.q.put('check')
         elif self._hit(e, 'settings'):
             self.open_settings()
+        else:
+            hit = next((n for n in self.hits if n.startswith('use:') and self._hit(e, n)), None)
+            if hit:
+                _, p, kind = hit.split(':')
+                self.use_reset(p, kind)
 
     def on_motion(self, e):
-        self.label.configure(cursor='hand2' if any(self._hit(e, n) for n in ('refresh', 'settings', 'update', 'check'))
-                             else '')
+        names = ['refresh', 'settings', 'update', 'check'] + [n for n in self.hits if n.startswith('use:')]
+        self.label.configure(cursor='hand2' if any(self._hit(e, n) for n in names) else '')
+
+    # ---------- free resets ----------
+
+    def notes(self):
+        """Text in place of each provider's "Use a reset" links: while one is spent, then its outcome."""
+        notes = dict(self.reset_notes)
+        if self.spending:
+            notes[self.spending] = 'Using a reset…'
+        return notes
+
+    def use_reset(self, p, kind):
+        """The "Use a reset" link: ask first, then spend one off the window thread. One spend at a time."""
+        if self.spending:
+            return
+        r = next((r for r in self.states[p].resets if r.kind == kind), None)
+        if not r:
+            return
+        left = f"{r.count} {'reset' if r.count == 1 else 'resets'} of this kind left"
+        if not messagebox.askyesno(f'Use a {r.label}?', f'Use one {r.label} for {NAMES[p]}?\n\n{left}.\n'
+                                   f"{r.description}\n\nThis can't be undone.", icon='warning', default='no',
+                                   parent=self.root):
+            return
+        if self.spending:  # a click that arrived while the question was open
+            return
+        self.spending = p
+        log.info('%s reset: using a %s', p, r.label)
+        key, credit = self.spend_keys.get((p, kind)) or (uuid.uuid4().hex, r.credit_id)
+        r = L.Reset(**{**vars(r), 'credit_id': credit})  # a retry asks for the same grant as the first try
+        threading.Thread(target=self._spend, args=(p, r, key), daemon=True).start()
+        self.drawn = None
+        self.update_ui()
+
+    def _spend(self, p, r, key):
+        try:
+            outcome = L.use_reset(r, key)
+        except Exception:
+            log.exception('%s reset spend crashed', p)
+            outcome = 'failed'
+        self.q.put(('spent', p, r.kind, key, r.credit_id, outcome))
+
+    def _reset_note(self, p, text):
+        if self.reset_jobs.get(p):
+            self.root.after_cancel(self.reset_jobs.pop(p))
+        if text:
+            self.reset_notes[p] = text
+            self.reset_jobs[p] = self.root.after(RESET_NOTE_MS, self._reset_note, p, None)
+        else:
+            self.reset_notes.pop(p, None)
+            self.reset_jobs.pop(p, None)
+        self.drawn = None
+        self.update_ui()
 
     # ---------- settings ----------
 
@@ -617,6 +715,12 @@ class App:
         if not self.start_hidden:
             self.root.after(0, self.open_window)
         self.root.mainloop()
+
+
+def fetch_codex():
+    """Codex's rows and free resets, from one answer."""
+    raw = L.ask_codex()
+    return L.parse_codex(raw), L.parse_codex_resets(raw)
 
 
 def single_instance(show_existing, name='AIUsage'):

@@ -41,6 +41,17 @@ print('tooltips:')
 for name, prov in (('Claude Code', 'claude'), ('Codex', 'codex')):
     t = L.tooltip(name, states[prov], now)
     print(f'--- {len(t)} chars\n{t}')
+# free resets (made up): 2 Claude kinds and 1 Codex, in both themes; then the note after a spend
+res = {'codex': L.ProviderState(codex, now - 120, resets=[L.Reset('codex', 'codex', 'Codex reset', '', 1, now + 86400 * 3)]),
+       'claude': L.ProviderState(claude, now - 120, resets=[
+           L.Reset('claude', 'weekly', 'Weekly reset', '', 1, now + 86400 * 8, 'g1'),
+           L.Reset('claude', 'full', 'Full reset', '', 1, None, 'g2')])}
+for light in (False, True):
+    draw.use_palette(light)
+    draw.render_window(res, now, 760, 1.0)[0].save(os.path.join(out, f'window_resets_{"light" if light else "dark"}.png'))
+draw.use_palette(False)
+draw.render_window(res, now, 760, 1.0, notes={'claude': 'Reset used'})[0].save(os.path.join(out, 'window_resets_note.png'))
+print('tooltip with resets:', L.tooltip('Claude Code', res['claude'], now).split('\n')[:2])
 # the window in the Light theme, and the Settings window (a real Tk window, screenshotted) in both themes
 draw.use_palette(True)
 draw.render_window(states, now, 760, 1.0)[0].save(os.path.join(out, 'window_light.png'))
