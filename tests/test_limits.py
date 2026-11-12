@@ -692,6 +692,8 @@ def test_claude_spend_outcomes(claude_home, monkeypatch, result, outcome):
 
 @pytest.mark.parametrize('answer, outcome', [((429, None), 'rate_limited'), ((401, None), 'signed_out'),
                                              ((403, None), 'signed_out'), ((500, None), 'failed'),
+                                             ((404, None), 'refused'), ((400, {'error': 'x'}), 'refused'),
+                                             ((409, None), 'failed'),
                                              (TimeoutError('timed out'), 'failed')])
 def test_claude_spend_http_failures(claude_home, monkeypatch, answer, outcome):
     use_http(monkeypatch, answer)
