@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import tkinter as tk
+from tkinter import colorchooser
 from ctypes import wintypes
 from logging.handlers import RotatingFileHandler
 
@@ -17,7 +18,7 @@ from pystray import Menu, MenuItem
 from pystray._util import win32
 from pystray._win32 import Icon as Win32Icon
 
-from . import __version__, draw, limits as L, update
+from . import __version__, draw, limits as L, settings as S, update
 
 APP = 'AI Usage'
 REFRESH_SECS = 5  # checks every 5 s. Cheap because both CLIs stay running between checks (limits.Session)
@@ -28,6 +29,7 @@ HEALTH_SECS = 600  # a health line in app.log 1 min after start, then every 10 m
 NAMES = {'claude': 'Claude Code', 'codex': 'Codex'}
 DATA = L._work_dir()  # %LOCALAPPDATA%\AIUsage, made here at import
 CACHE = os.path.join(DATA, 'last.json')
+SETTINGS = os.path.join(DATA, 'settings.json')
 
 user32 = ctypes.WinDLL('user32', use_last_error=True)
 kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
@@ -160,6 +162,9 @@ class App:
         self.checking = False  # a "Check for updates" click is running, so a second click does nothing
         self.check_note = None  # "Up to date (vX)" / "Couldn't check" for NOTE_MS after that check
         self.note_job = None
+        self.prefs = S.load(SETTINGS)
+        self.light = None  # the palette in use; apply_theme() sets it below
+        self.settings_win = None
 
         self.root = root = tk.Tk()
         root.withdraw()
@@ -175,16 +180,19 @@ class App:
         self.label.bind('<Motion>', self.on_motion)
         root.bind('<Configure>', self.on_configure)
         self._last_size = None
+        self.apply_theme()
 
         menu = Menu(MenuItem(lambda item: f'Update to {self.update_tag}', lambda: self.q.put('update'),
                              visible=lambda item: bool(self.update_tag)),
                     MenuItem(lambda item: self.check_text(), lambda: self.q.put('check')),
+                    MenuItem('Settings…', lambda: self.q.put('settings')),
                     MenuItem('Refresh', lambda: self.q.put('refresh')),
                     MenuItem('Open', lambda: self.q.put('open'), default=True),
                     Menu.SEPARATOR,
                     MenuItem('Close', lambda: self.q.put('quit')))
         n = tray_size()
-        self.icons = {p: TrayIcon(uid, f'ai-usage-{p}', draw.render_tray('–', 'none', p, n), NAMES[p], menu)
+        self.icons = {p: TrayIcon(uid, f'ai-usage-{p}', draw.render_tray('–', 'none', p, n, self.prefs[p]), NAMES[p],
+                                 menu)
                       for uid, p in ((1, 'claude'), (2, 'codex'))}
         self.icon_threads = [threading.Thread(target=ic.run, daemon=True) for ic in self.icons.values()]
 
@@ -282,6 +290,8 @@ class App:
             self.open_window()
         elif msg == 'refresh':
             self.refresh(manual=True)
+        elif msg == 'settings':
+            self.open_settings()
         elif msg == 'update':
             if self.updater and self.updater.poll() is None:
                 return  # already running
@@ -343,6 +353,7 @@ class App:
     def tick(self):
         try:
             now = time.time()
+            self.apply_theme()  # Match Windows follows a change in Windows within a second
             due = [p for p, s in self.sched.items() if not s['busy'] and now - s['last'] >= self.interval(p)]
             if due:
                 self.refresh(only=due)
@@ -395,9 +406,9 @@ class App:
             st = self.states[p]
             row = L.tray_row(p, st.rows)
             left = L.left_pct(row, now) if row else None
-            look = (str(left), L.level(left), n) if row else ('–', 'none', n)
+            look = (str(left), L.level(left), n, self.prefs[p]) if row else ('–', 'none', n, self.prefs[p])
             if self.shown.get(p) != look:
-                ic.icon = draw.render_tray(look[0], look[1], p, n)
+                ic.icon = draw.render_tray(*look[:2], p, n, look[3])
                 self.shown[p] = look  # only once shown, so a failed update is retried
             ic.title = L.tooltip(NAMES[p], st, now)
         if self.root.state() in ('normal', 'zoomed'):
@@ -451,7 +462,7 @@ class App:
         if root.state() in ('iconic', 'withdrawn'):
             root.deiconify()
         root.update_idletasks()
-        self.dark_title_bar()
+        self.title_bar(self.hwnd())
         root.attributes('-topmost', True)
         root.after(200, lambda: root.attributes('-topmost', False))
         root.lift()
@@ -459,11 +470,10 @@ class App:
         self.drawn = None
         self.render()
 
-    def dark_title_bar(self):
+    def title_bar(self, hwnd):
         try:
             dwm = ctypes.windll.dwmapi
-            hwnd = self.hwnd()
-            on = ctypes.c_int(1)
+            on = ctypes.c_int(0 if self.light else 1)
             dwm.DwmSetWindowAttribute(wintypes.HWND(hwnd), 20, ctypes.byref(on), 4)  # dark mode caption
             bg = int(draw.BG[1:], 16)
             colorref = ctypes.c_int(((bg & 0xFF) << 16) | (bg & 0xFF00) | (bg >> 16))
@@ -489,9 +499,96 @@ class App:
             self.q.put('update')
         elif self._hit(e, 'check'):
             self.q.put('check')
+        elif self._hit(e, 'settings'):
+            self.open_settings()
 
     def on_motion(self, e):
-        self.label.configure(cursor='hand2' if any(self._hit(e, n) for n in ('refresh', 'update', 'check')) else '')
+        self.label.configure(cursor='hand2' if any(self._hit(e, n) for n in ('refresh', 'settings', 'update', 'check'))
+                             else '')
+
+    # ---------- settings ----------
+
+    def apply_theme(self):
+        light = S.is_light(self.prefs['theme'])
+        if light == self.light:
+            return
+        self.light = light
+        draw.use_palette(light)
+        self.root.configure(bg=draw.BG)
+        self.label.configure(bg=draw.BG)
+        self.title_bar(self.hwnd())
+        self.drawn = None
+        if self.root.state() in ('normal', 'zoomed'):
+            self.render()
+        if self.settings_open():
+            self.root.after_idle(self.fill_settings)
+
+    def set_pref(self, key, value):
+        self.prefs[key] = value
+        try:
+            S.save(SETTINGS, self.prefs)
+        except OSError:
+            log.exception('could not save %s', SETTINGS)
+        self.apply_theme()
+        self.update_ui()
+        if self.settings_open():
+            self.root.after_idle(self.fill_settings)  # not now: the clicked button is still in its own handler
+
+    def pick_color(self, p):
+        _, color = colorchooser.askcolor(self.prefs[p], parent=self.settings_win, title=f'{NAMES[p]} number color')
+        if color:
+            self.set_pref(p, color.lower())
+
+    def settings_open(self):
+        return bool(self.settings_win and self.settings_win.winfo_exists())
+
+    def open_settings(self):
+        if not self.settings_open():
+            self.settings_win = tk.Toplevel(self.root)
+            self.settings_win.title(f'{APP} settings')
+            self.settings_win.resizable(False, False)
+            self.fill_settings()
+        top = self.settings_win
+        top.deiconify()
+        top.lift()
+        top.focus_force()
+
+    def fill_settings(self):
+        """(Re)build the Settings window's widgets in the current palette."""
+        top = self.settings_win
+        if not self.settings_open():
+            return
+        for w in top.winfo_children():
+            w.destroy()
+        bg, fg = draw.BG, draw.TEXT
+        body, head = ('Segoe UI', 10), ('Segoe UI Semibold', 11)
+        top.configure(bg=bg, padx=22, pady=16)
+
+        def label(text, row, font, **grid):
+            tk.Label(top, text=text, bg=bg, fg=fg, font=font).grid(row=row, column=0, columnspan=4, sticky='w', **grid)
+
+        def button(text, cmd, row, col):
+            tk.Button(top, text=text, command=cmd, bg=draw.CHIP, fg=fg, activebackground=draw.HATCH_BG,
+                      activeforeground=fg, relief='flat', bd=0, highlightthickness=1, highlightbackground=draw.BORDER,
+                      padx=10, pady=2, font=body, cursor='hand2').grid(row=row, column=col, padx=(6, 0), pady=3)
+
+        label('Window theme', 0, head, pady=(0, 4))
+        self._theme_var = tk.StringVar(top, self.prefs['theme'])
+        for i, (key, name) in enumerate(S.THEMES.items()):
+            tk.Radiobutton(top, text=name, value=key, variable=self._theme_var, bg=bg, fg=fg, activebackground=bg,
+                           activeforeground=fg, selectcolor=draw.CHIP, highlightthickness=0, bd=0, font=body,
+                           command=lambda: self.set_pref('theme', self._theme_var.get())
+                           ).grid(row=1 + i, column=0, columnspan=4, sticky='w', pady=1)
+        label('Tray number colors', 4, head, pady=(14, 4))
+        for i, p in enumerate(('claude', 'codex')):
+            row = 5 + i
+            tk.Label(top, text=NAMES[p], bg=bg, fg=fg, font=body).grid(row=row, column=0, sticky='w', padx=(0, 14))
+            tk.Frame(top, bg=self.prefs[p], width=22, height=22, highlightthickness=1,
+                     highlightbackground=draw.BORDER).grid(row=row, column=1, padx=(0, 4))
+            button('Change…', lambda p=p: self.pick_color(p), row, 2)
+            button('Reset', lambda p=p: self.set_pref(p, S.DEFAULTS[p]), row, 3)
+        top.update_idletasks()
+        self.title_bar(user32.GetParent(top.winfo_id()))
 
     # ---------- lifecycle ----------
 

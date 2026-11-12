@@ -35,7 +35,9 @@ def fake_checks(monkeypatch, tmp_path):
     monkeypatch.setattr(A, 'CACHE', str(tmp_path / 'last.json'))
     monkeypatch.setattr(A, 'REFRESH_SECS', 60)  # keep the automatic checks out of the scripted steps below
     monkeypatch.setattr(A.update, 'check', lambda **kw: None)  # never ask the real GitHub
-    return calls, answers, tmp_path
+    monkeypatch.setattr(A, 'SETTINGS', str(tmp_path / 'settings.json'))
+    yield calls, answers, tmp_path
+    A.draw.use_palette(False)  # a test that switched to Light must not leak it into the next
 
 
 def drive(app, steps):
@@ -210,7 +212,7 @@ def test_update_shows_only_when_newer(fake_checks, monkeypatch):
 
     def nothing_yet():
         app.q.put('open')
-        assert menu_texts() == ['Check for updates', 'Refresh', 'Open', 'Close']
+        assert menu_texts() == ['Check for updates', 'Settings…', 'Refresh', 'Open', 'Close']
 
     def no_link():
         assert 'update' not in app.hits and 'refresh' in app.hits
@@ -345,3 +347,45 @@ def test_check_for_updates_by_hand(fake_checks, monkeypatch):
 
     drive(app, [(300, menu_click), (400, checking), (200, release), (400, up_to_date), (700, back_to_idle),
                 (400, offline), (700, offline_again_idle), (400, newer)])
+
+
+def test_settings_window_theme_and_tray_colors(fake_checks, monkeypatch):
+    """Gear button and tray menu open one Settings window; theme and colors apply at once and are saved."""
+    _, _, tmp = fake_checks
+    windows = {'light': True}
+    monkeypatch.setattr(A.S, 'windows_light', lambda: windows['light'])
+    app = A.App(start_hidden=True)
+    tops = lambda: [w for w in app.root.winfo_children() if isinstance(w, A.tk.Toplevel)]
+
+    def click_gear():
+        app.q.put('open')
+        app.root.after(300, lambda: app.label.event_generate('<Button-1>', x=sum(app.hits['settings'][::2]) // 2,
+                                                             y=sum(app.hits['settings'][1::2]) // 2))
+
+    def gear_opened_settings():
+        assert app.settings_open() and len(tops()) == 1
+        assert A.draw.BG == A.draw.DARK['BG'] and app.settings_win.cget('bg') == A.draw.DARK['BG']
+        next(i for i in app.icons['claude'].menu.items if str(i) == 'Settings…')(app.icons['claude'])
+
+    def menu_raised_the_same_window():
+        assert len(tops()) == 1
+        app.set_pref('theme', 'system')  # Windows says light (faked)
+
+    def follows_windows():
+        app.root.update_idletasks()  # the Settings rebuild waits for idle time
+        assert A.draw.BG == A.draw.LIGHT['BG'] and app.label.cget('bg') == A.draw.LIGHT['BG']
+        assert app.settings_win.cget('bg') == A.draw.LIGHT['BG']  # rebuilt in the new palette
+        windows['light'] = False  # Windows switches to dark; the next tick picks it up
+
+    def back_to_dark():
+        assert A.draw.BG == A.draw.DARK['BG']
+        app.set_pref('codex', '#00ff00')
+
+    def codex_recolored():
+        assert app.shown['codex'][3] == '#00ff00'
+        assert json.loads((tmp / 'settings.json').read_text()) == {'theme': 'system', 'claude': '#d97757',
+                                                                   'codex': '#00ff00'}
+        assert A.S.load(A.SETTINGS)['codex'] == '#00ff00'  # what the next start reads
+
+    drive(app, [(1500, click_gear), (600, gear_opened_settings), (300, menu_raised_the_same_window),
+                (300, follows_windows), (1500, back_to_dark), (300, codex_recolored)])
