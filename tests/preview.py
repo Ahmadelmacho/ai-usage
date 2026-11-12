@@ -46,9 +46,12 @@ res = {'codex': L.ProviderState(codex, now - 120, resets=[L.Reset('codex', 'code
        'claude': L.ProviderState(claude, now - 120, resets=[
            L.Reset('claude', 'weekly', 'Weekly reset', '', 1, now + 86400 * 8, 'g1'),
            L.Reset('claude', 'full', 'Full reset', '', 1, None, 'g2')])}
+hover = {'check': 1, 'settings': 1, 'use:claude:full': 1, 'refresh': 1, 'refresh!': 1, 'spin': 60}  # hover, press, spin
 for light in (False, True):
     draw.use_palette(light)
     draw.render_window(res, now, 760, 1.0)[0].save(os.path.join(out, f'window_resets_{"light" if light else "dark"}.png'))
+    draw.render_window(res, now, 760, 1.0, check='Check for updates', fx=hover)[0].save(
+        os.path.join(out, f'window_hover_{"light" if light else "dark"}.png'))
 draw.use_palette(False)
 draw.render_window(res, now, 760, 1.0, notes={'claude': 'Reset used'})[0].save(os.path.join(out, 'window_resets_note.png'))
 print('tooltip with resets:', L.tooltip('Claude Code', res['claude'], now).split('\n')[:2])
@@ -65,7 +68,8 @@ root.withdraw()
 for light in (False, True):
     draw.use_palette(light)
     fake = type('Fake', (), {'prefs': {**S.DEFAULTS, 'theme': 'light' if light else 'dark'}, 'light': light, 'settings_win': tk.Toplevel(root),
-                             'settings_open': lambda self: True, 'title_bar': A.App.title_bar})()
+                             'settings_open': lambda self: True, 'title_bar': A.App.title_bar,
+                             'hoverable': lambda self, *a: None})()
     fake.settings_win.geometry('+200+200')
     fake.settings_win.title('AI Usage settings')
     fake.settings_win.attributes('-topmost', True)

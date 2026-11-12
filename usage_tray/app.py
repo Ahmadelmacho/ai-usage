@@ -19,7 +19,7 @@ from pystray import Menu, MenuItem
 from pystray._util import win32
 from pystray._win32 import Icon as Win32Icon
 
-from . import __version__, draw, limits as L, settings as S, update
+from . import __version__, anim, draw, limits as L, settings as S, update
 
 APP = 'AI Usage'
 REFRESH_SECS = 5  # checks every 5 s. Cheap because both CLIs stay running between checks (limits.Session)
@@ -172,6 +172,13 @@ class App:
         self.reset_jobs = {}
         self.spend_keys = {}  # (provider, kind) -> (key, credit) of a spend not known to be settled; a retry reuses both
         self.recheck = set()  # providers to check again once their running check ends (it started before a spend)
+        self.hover = None  # the clickable under the mouse (its hit name)
+        self.parts, self.part_fx = [], []  # the window's moving parts and the fx each was last drawn with
+        self.screen = None  # the window picture shown now, which part redraws are pasted into
+        self.spinning = False
+        self.slots = {}  # fade key -> what that place last showed, so new text fades in
+        self.tk_hover = {}  # Settings window widgets with a hover look: key -> (widget, color, hover color)
+        self.alpha = 1.0
 
         self.root = root = tk.Tk()
         root.withdraw()
@@ -180,11 +187,13 @@ class App:
         root.report_callback_exception = lambda *exc: log.error('window error', exc_info=exc)
         self._app_icon = ImageTk.PhotoImage(draw.app_icon(64), master=root)
         root.iconphoto(True, self._app_icon)
-        root.protocol('WM_DELETE_WINDOW', root.withdraw)  # X hides; Close in the tray menu quits
+        root.protocol('WM_DELETE_WINDOW', self.hide_window)  # X hides; Close in the tray menu quits
+        self.anim = anim.Animator(root, self.on_frame)
         self.label = tk.Label(root, bd=0, bg=draw.BG, highlightthickness=0, anchor='nw')
         self.label.pack(fill='both', expand=True)
         self.label.bind('<Button-1>', self.on_click)
         self.label.bind('<Motion>', self.on_motion)
+        self.label.bind('<Leave>', lambda e: self.set_hover(None))
         root.bind('<Configure>', self.on_configure)
         self._last_size = None
         self.apply_theme()
@@ -295,10 +304,15 @@ class App:
         self.check_note = note
         if self.note_job:
             self.root.after_cancel(self.note_job)
-        self.note_job = self.root.after(NOTE_MS, self._set_note, None) if note else None
+        self.note_job = self.root.after(NOTE_MS, self._note_out) if note else None
         for ic in self.icons.values():
             ic.rebuild_menu()
         self.update_ui()
+
+    def _note_out(self):
+        """Fade "Up to date" out, then put the button's own text back (it fades in)."""
+        self.fade_to('fade:check', 0.0)
+        self.note_job = self.root.after(self.fade_ms(), self._set_note, None)
 
     def interval(self, p):
         """5 s normally; doubles with each failure in a row, up to 5 min, so a broken login can't spin the CPU."""
@@ -469,19 +483,25 @@ class App:
         now = time.time()
         w, h = self.root.winfo_width(), self.root.winfo_height()
         busy = self.busy() and self.manual  # 5-second background checks don't flash "Checking…"
+        notes = self.notes()
+        self.start_motion(busy, notes, now)
         shown = [(L.left_pct(r, now), L.countdown(r, now), L.pace(r, now))  # what each row shows right now
                  for st in self.states.values() for r in st.rows]
         sig = (repr([(st.rows, st.error, L.stale(st, now)) for st in self.states.values()]), shown,
                [st.checked_at and L.clock(st.checked_at) for st in self.states.values()], busy, w, h, s, int(now // 60),
-               self.update_tag, self.check_text(), repr([st.resets for st in self.states.values()]), self.notes())
+               self.update_tag, self.check_text(), repr([st.resets for st in self.states.values()]), notes)
+        fx = self.fx()
         if sig == self.drawn:
+            self.redraw_parts(fx)
             return
-        notes = self.notes()
         content_h = round(draw.window_height(self.states, now, notes) * s)
+        parts = []
         img, self.hits = draw.render_window(self.states, now, w / s, s, busy, h / s, self.update_tag,
-                                              self.check_text(), notes)
+                                              self.check_text(), notes, fx, parts)
         self._photo = ImageTk.PhotoImage(img, master=self.root)
         self.label.configure(image=self._photo)
+        self.screen, self.parts = img, parts
+        self.part_fx = [tuple(fx.get(k) for k in part[0]) for part in parts]
         self.drawn = sig  # only once drawn, so a failed render is retried
         self.root.minsize(round(draw.W_MIN * s), content_h)
         if self.root.state() == 'normal' and h < content_h:
@@ -490,6 +510,88 @@ class App:
             over = self.root.winfo_rooty() + content_h + round(12 * s) - work.bottom
             y = max(work.top, self.root.winfo_y() - max(0, over))
             self.root.geometry(f'{w}x{content_h}+{self.root.winfo_x()}+{y}')
+
+    # ---------- motion ----------
+
+    def fx(self):
+        """What moves now, for draw.render_window: every animated value; a card's % only while it glides."""
+        fx = dict(self.anim.values)
+        for k in fx:
+            if k.startswith('card:') and k not in self.anim.tweens:
+                fx[k] = None
+        return fx
+
+    def fade_ms(self):
+        return anim.FADE_MS if self.anim.motion() else 0
+
+    def fade_to(self, key, value):
+        self.anim.to(key, value, anim.FADE_MS, start=self.anim.value(key, 1.0))
+
+    def start_motion(self, busy, notes, now):
+        """Start what the coming picture should move: the refresh spin, fade-ins of new notes, gliding numbers."""
+        if busy != self.spinning:
+            self.spinning = busy
+            self.anim.spin('spin') if busy else self.anim.settle('spin')
+        slots = {'fade:check': self.check_text()}
+        for p, st in self.states.items():
+            slots[f'fade:{p}'] = notes.get(p) or [r.kind for r in st.resets]
+        for key, shows in slots.items():
+            if key in self.slots and self.slots[key] != shows:
+                self.anim.to(key, 1.0, anim.FADE_MS, start=0.0)
+            self.slots[key] = shows
+        for p, st in self.states.items():
+            for r in st.rows:
+                key, left = f'card:{p}:{r.key}', 100 - L.used_now(r, now)
+                if key in self.anim.values:
+                    self.anim.to(key, left, anim.GLIDE_MS)
+                else:
+                    self.anim.set(key, left)  # first numbers show at once
+
+    def redraw_parts(self, fx):
+        """Redraw only the parts whose motion changed, into the picture already shown."""
+        changed = False
+        for i, part in enumerate(self.parts):
+            now = tuple(fx.get(k) for k in part[0])
+            if now != self.part_fx[i]:
+                im, xy = draw.render_part(part, fx)
+                self.screen.paste(im, xy)
+                self.part_fx[i] = now
+                changed = True
+        if changed:
+            self._photo.paste(self.screen)
+
+    def on_frame(self):
+        a = self.anim.value('window', 1.0)
+        if a != self.alpha:
+            self.alpha = a
+            self.root.attributes('-alpha', a)
+        self.paint_tk_hover()
+        if self.root.state() in ('normal', 'zoomed'):
+            self.render()
+        elif self.spinning:  # minimized mid-check: nothing draws, so stop the one tween that never ends by itself
+            self.anim.set('spin', 0.0)
+            self.spinning = False
+
+    def set_hover(self, name):
+        if name == self.hover:
+            return
+        for n, v in ((self.hover, 0.0), (name, 1.0)):
+            if n:
+                self.anim.to(n, v, anim.HOVER_MS, start=self.anim.value(n, 0.0))
+        self.hover = name
+        self.render()
+
+    def press(self, name):
+        """A click's quick dip: full at once, then back over a moment."""
+        self.anim.to(name + '!', 0.0, anim.HOVER_MS, start=1.0)
+        self.render()
+
+    def hide_window(self):
+        """The X: hide, and stop whatever moves (the next open starts still)."""
+        self.root.withdraw()
+        self.anim.cancel()
+        self.anim.values = {k: v for k, v in self.anim.values.items() if k.startswith('card:')}
+        self.hover, self.spinning = None, False
 
     def open_window(self):
         root = self.root
@@ -502,6 +604,10 @@ class App:
             margin = round(12 * s)
             root.geometry(f'{w}x{h}+{max(work.left, work.right - w - margin)}+{max(work.top, work.bottom - h - margin - round(32 * s))}')
         if root.state() in ('iconic', 'withdrawn'):
+            if root.state() == 'withdrawn':  # fade in from hidden
+                self.anim.to('window', 1.0, anim.FADE_MS, start=0.0)
+                self.alpha = self.anim.value('window', 1.0)
+                root.attributes('-alpha', self.alpha)
             root.deiconify()
         root.update_idletasks()
         self.title_bar(self.hwnd())
@@ -534,7 +640,14 @@ class App:
         x0, y0, x1, y1 = self.hits.get(name, (0, 0, -1, -1))
         return x0 <= e.x <= x1 and y0 <= e.y <= y1
 
+    def hit_name(self, e):
+        names = ['refresh', 'settings', 'update', 'check'] + [n for n in self.hits if n.startswith('use:')]
+        return next((n for n in names if self._hit(e, n)), None)
+
     def on_click(self, e):
+        name = self.hit_name(e)
+        if name:
+            self.press(name)
         if self._hit(e):
             self.refresh(manual=True)
         elif self._hit(e, 'update'):
@@ -550,8 +663,9 @@ class App:
                 self.use_reset(p, kind)
 
     def on_motion(self, e):
-        names = ['refresh', 'settings', 'update', 'check'] + [n for n in self.hits if n.startswith('use:')]
-        self.label.configure(cursor='hand2' if any(self._hit(e, n) for n in names) else '')
+        name = self.hit_name(e)
+        self.label.configure(cursor='hand2' if name else '')
+        self.set_hover(name)
 
     # ---------- free resets ----------
 
@@ -597,12 +711,17 @@ class App:
             self.root.after_cancel(self.reset_jobs.pop(p))
         if text:
             self.reset_notes[p] = text
-            self.reset_jobs[p] = self.root.after(RESET_NOTE_MS, self._reset_note, p, None)
+            self.reset_jobs[p] = self.root.after(RESET_NOTE_MS, self._reset_out, p)
         else:
             self.reset_notes.pop(p, None)
             self.reset_jobs.pop(p, None)
         self.drawn = None
         self.update_ui()
+
+    def _reset_out(self, p):
+        """Fade the outcome out, then put the links back (they fade in)."""
+        self.fade_to(f'fade:{p}', 0.0)
+        self.reset_jobs[p] = self.root.after(self.fade_ms(), self._reset_note, p, None)
 
     # ---------- settings ----------
 
@@ -658,6 +777,7 @@ class App:
             return
         for w in top.winfo_children():
             w.destroy()
+        self.tk_hover = {}
         bg, fg = draw.BG, draw.TEXT
         body, head = ('Segoe UI', 10), ('Segoe UI Semibold', 11)
         top.configure(bg=bg, padx=22, pady=16)
@@ -665,18 +785,22 @@ class App:
         def label(text, row, font, **grid):
             tk.Label(top, text=text, bg=bg, fg=fg, font=font).grid(row=row, column=0, columnspan=4, sticky='w', **grid)
 
-        def button(text, cmd, row, col):
-            tk.Button(top, text=text, command=cmd, bg=draw.CHIP, fg=fg, activebackground=draw.HATCH_BG,
-                      activeforeground=fg, relief='flat', bd=0, highlightthickness=1, highlightbackground=draw.BORDER,
-                      padx=10, pady=2, font=body, cursor='hand2').grid(row=row, column=col, padx=(6, 0), pady=3)
+        def button(text, cmd, row, col):  # hover tints it; pressed, it shows activebackground
+            b = tk.Button(top, text=text, command=cmd, bg=draw.CHIP, fg=fg, activebackground=draw.BORDER,
+                          activeforeground=fg, relief='flat', bd=0, highlightthickness=1,
+                          highlightbackground=draw.BORDER, padx=10, pady=2, font=body, cursor='hand2')
+            b.grid(row=row, column=col, padx=(6, 0), pady=3)
+            self.hoverable(b, f'tk:{row}:{col}', draw.CHIP, draw.HATCH_BG)
 
         label('Window theme', 0, head, pady=(0, 4))
         self._theme_var = tk.StringVar(top, self.prefs['theme'])
         for i, (key, name) in enumerate(S.THEMES.items()):
-            tk.Radiobutton(top, text=name, value=key, variable=self._theme_var, bg=bg, fg=fg, activebackground=bg,
-                           activeforeground=fg, selectcolor=draw.CHIP, highlightthickness=0, bd=0, font=body,
-                           command=lambda: self.set_pref('theme', self._theme_var.get())
-                           ).grid(row=1 + i, column=0, columnspan=4, sticky='w', pady=1)
+            r = tk.Radiobutton(top, text=name, value=key, variable=self._theme_var, bg=bg, fg=fg,
+                               activebackground=draw.BORDER, activeforeground=fg, selectcolor=draw.CHIP,
+                               highlightthickness=0, bd=0, padx=4, font=body, cursor='hand2',
+                               command=lambda: self.set_pref('theme', self._theme_var.get()))
+            r.grid(row=1 + i, column=0, columnspan=4, sticky='w', pady=1)
+            self.hoverable(r, f'tk:radio:{key}', bg, draw.HATCH_BG)
         label('Tray number colors', 4, head, pady=(14, 4))
         for i, p in enumerate(('claude', 'codex')):
             row = 5 + i
@@ -687,6 +811,19 @@ class App:
             button('Reset', lambda p=p: self.set_pref(p, S.DEFAULTS[p]), row, 3)
         top.update_idletasks()
         self.title_bar(user32.GetParent(top.winfo_id()))
+
+    def hoverable(self, w, key, color, hot):
+        """A Settings window widget whose background eases to hot under the mouse."""
+        self.tk_hover[key] = (w, color, hot)
+        self.anim.set(key, 0.0)
+        for event, v in (('<Enter>', 1.0), ('<Leave>', 0.0)):
+            w.bind(event, lambda e, v=v: (self.anim.to(key, v, anim.HOVER_MS, start=self.anim.value(key, 0.0)),
+                                          self.paint_tk_hover()))
+
+    def paint_tk_hover(self):
+        for key, (w, color, hot) in self.tk_hover.items():
+            if w.winfo_exists():
+                w.configure(bg=draw.mix(color, hot, self.anim.value(key, 0.0)))
 
     # ---------- lifecycle ----------
 
@@ -703,6 +840,7 @@ class App:
         for t in self.icon_threads:
             t.join(2)
         threading.Thread(target=L.close_all, daemon=True).start()  # don't wait on a check in progress
+        self.anim.cancel()
         self.root.destroy()
 
     def run(self):
