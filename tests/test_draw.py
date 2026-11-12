@@ -196,3 +196,26 @@ def test_note_takes_the_links_place():
     assert draw.window_height(st, notes={'claude': 'Reset used'}) == draw.window_height(st) + 10 + 22
     img, hits = draw.render_window(st, NOW, 640, 1.0, notes={'claude': 'Reset used'})
     assert img.height == draw.window_height(st, notes={'claude': 'Reset used'})
+
+
+@pytest.mark.parametrize('scale', [1.0, 1.25, 1.5])
+@pytest.mark.parametrize('width', [680, 1300])
+def test_a_redrawn_part_matches_a_full_redraw(scale, width):
+    """Hover, press, spin and a gliding card, redrawn part by part, look the same as the whole window redrawn."""
+    from PIL import ImageChops
+    st = states()
+    card = 'card:codex:r0'
+    a = {}
+    b = {'refresh': 0.6, 'spin': 133.0, card: 12.4, 'settings': 1.0, 'check': 1.0, 'check!': 0.5}
+    parts = []
+    img, _ = draw.render_window(st, NOW, width, scale, check='Check for updates', fx=a, parts=parts)
+    want, _ = draw.render_window(st, NOW, width, scale, check='Check for updates', fx=b)
+    redrawn = 0
+    for part in parts:
+        if any(a.get(k) != b.get(k) for k in part[0]):
+            im, xy = draw.render_part(part, b)
+            img.paste(im, xy)
+            redrawn += 1
+    assert redrawn == 4
+    diff = ImageChops.difference(img, want)
+    assert max(hi for _, hi in diff.getextrema()) <= 3  # resampling at the part's edge, invisible

@@ -32,8 +32,9 @@ class Animator:
     """Keyed tweens sharing one frame timer. on_frame() is called once per frame while any tween runs, and once
     more after the last one ends, so the caller draws the exact end values."""
 
-    def __init__(self, root, on_frame, motion=motion_on, clock=time.perf_counter):
-        self.root, self.on_frame, self.motion, self.clock = root, on_frame, motion, clock
+    def __init__(self, root, on_frame, motion=None, clock=time.perf_counter):
+        self.root, self.on_frame, self.clock = root, on_frame, clock
+        self.motion = motion or (lambda: motion_on())  # looked up each time, so tests can turn it off
         self.tweens = {}  # key -> [start value, end value, start time, ms, ease, mode]
         self.values = {}  # key -> value now (end value once done)
         self.job = None

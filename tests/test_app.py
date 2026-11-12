@@ -592,3 +592,95 @@ def test_retry_keeps_key_and_grant_until_settled_and_old_checks_dont_restore(fak
         assert [r.count for r in app.states['claude'].resets] == [1]
 
     drive(app, [(1500, first), (800, again), (800, again), (800, done)])
+
+
+def center(app, name):
+    x0, y0, x1, y1 = app.hits[name]
+    return {'x': (x0 + x1) // 2, 'y': (y0 + y1) // 2}
+
+
+def test_hover_press_spin_fade_and_glide(fake_checks, monkeypatch):
+    """Hover eases in and out, a click dips, the refresh icon spins during a check by hand and settles at 0,
+    the window fades in, and a card's % glides to the exact new value. Nothing keeps running afterwards."""
+    _, answers, _ = fake_checks
+    monkeypatch.setattr(A.anim, 'motion_on', lambda: True)  # this PC may have animations off
+    app = A.App(start_hidden=True)
+    key = 'card:codex:codex:primary'
+    seen = []  # the card's % at each frame
+    real_frame = app.on_frame
+    app.anim.on_frame = lambda: (seen.append(app.anim.value(key)), real_frame())
+
+    def shown():
+        app.open_window()
+        assert app.alpha == 0.0 and 'window' in app.anim.tweens  # starts clear, then fades in
+
+    def faded_in_then_hover():
+        assert app.alpha == 1.0 and float(app.root.attributes('-alpha')) == 1.0
+        app.label.event_generate('<Motion>', **center(app, 'settings'))
+        assert app.hover == 'settings' and 'settings' in app.anim.tweens
+        assert str(app.label.cget('cursor')) == 'hand2'
+
+    def hovered_then_leave():
+        assert app.anim.value('settings') == 1.0 and not app.anim.running
+        app.label.event_generate('<Motion>', x=2, y=2)  # off every clickable
+        assert app.hover is None and str(app.label.cget('cursor')) == ''
+
+    def left_then_click():
+        assert app.anim.value('settings') == 0.0 and not app.anim.running
+        answers['codex'] = lambda: [L.Row('codex:primary', 'Session', 40, NOW + 3600, 300),
+                                    L.Row('codex:secondary', 'Weekly', 60, NOW + 86400 * 5, 10080)]
+        app.label.event_generate('<Button-1>', **center(app, 'refresh'))
+        assert app.anim.value('refresh!') == 1.0 and app.spinning and 'spin' in app.anim.tweens
+
+    def all_still():
+        assert app.anim.value('refresh!') == 0.0 and app.anim.value('spin') == 0.0 and not app.spinning
+        assert app.anim.value(key) == 60.0 and app.fx()[key] is None  # exact end; drawn from the row itself
+        assert any(20 < v < 60 for v in seen)  # it glided through values in between
+        assert not app.anim.running and app.anim.job is None  # idle: no frame timer
+
+    drive(app, [(1500, shown), (500, faded_in_then_hover), (400, hovered_then_leave),
+                (400, left_then_click), (2500, all_still)])
+
+
+def test_reduced_motion_shows_end_states_at_once(fake_checks, monkeypatch):
+    monkeypatch.setattr(A.anim, 'motion_on', lambda: False)
+    app = A.App(start_hidden=True)
+
+    def shown():
+        app.q.put('open')
+
+    def check():
+        assert app.alpha == 1.0
+        app.label.event_generate('<Motion>', **center(app, 'refresh'))
+        assert app.anim.value('refresh') == 1.0
+        app.label.event_generate('<Button-1>', **center(app, 'refresh'))
+        assert app.anim.value('refresh!') == 0.0 and app.anim.value('spin') == 0.0
+        assert not app.anim.running and app.anim.job is None
+
+    drive(app, [(1500, shown), (200, check)])
+
+
+def test_settings_buttons_ease_on_hover(fake_checks, monkeypatch):
+    monkeypatch.setattr(A.anim, 'motion_on', lambda: True)
+    app = A.App(start_hidden=True)
+
+    def opened():
+        app.open_settings()
+        app.settings_win.update()
+
+    def hover():
+        w, color, hot = app.tk_hover['tk:5:2']  # Claude's Change… button
+        assert w.cget('cursor') == 'hand2' and w.cget('bg') == color
+        w.event_generate('<Enter>')
+
+    def hovered():
+        w, color, hot = app.tk_hover['tk:5:2']
+        assert w.cget('bg') == hot and not app.anim.running
+        w.event_generate('<Leave>')
+
+    def back():
+        w, color, hot = app.tk_hover['tk:5:2']
+        assert w.cget('bg') == color and not app.anim.running
+        assert all(r.cget('cursor') == 'hand2' for k, (r, *_) in app.tk_hover.items() if k.startswith('tk:radio'))
+
+    drive(app, [(300, opened), (300, hover), (400, hovered), (400, back)])
