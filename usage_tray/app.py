@@ -356,7 +356,9 @@ class App:
             _, p, kind, key, credit, outcome = msg
             self.spending = None
             log.info('%s reset: %s', p, outcome)
-            if outcome in L.SETTLED:
+            retry = self.spend_keys.get((p, kind), (None,))[0] == key
+            # a first try refused spent nothing; a refused retry proves nothing about the unsure try before it
+            if outcome in L.SETTLED or (outcome == 'refused' and not retry):
                 self.spend_keys.pop((p, kind), None)
             else:  # it may have gone through: until we know, a retry must be the same spend
                 self.spend_keys[(p, kind)] = (key, credit)

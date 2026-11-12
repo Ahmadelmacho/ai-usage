@@ -673,6 +673,7 @@ OUTCOMES = {  # what a spend returns -> plain words for the window
     'rate_limited': 'Claude is cooling down, try later',
     'signed_out': 'Signed out',
     'unconfirmed': "Couldn't confirm the reset. Refresh to check",
+    'refused': "That reset can't be used now. Refresh to check",
     'failed': "Couldn't use the reset. Try again later",
 }
 
@@ -871,6 +872,8 @@ def use_claude_reset(grant_id, request_id):
         return 'signed_out'
     if got[0] == 429:
         return 'rate_limited'
+    if got[0] in (400, 404, 410, 422):  # this request refused (say, an expired grant); a retry's first try is unknown
+        return 'refused'
     result = got[1].get('result') if got[0] == 200 and isinstance(got[1], dict) else None
     return {'reset': 'reset', 'not_limited': 'nothing', 'already_used': 'already', 'ineligible': 'no_credit',
             'cooldown': 'cooldown', 'unavailable': 'unconfirmed'}.get(result, 'failed')

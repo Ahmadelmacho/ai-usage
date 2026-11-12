@@ -474,6 +474,7 @@ def test_free_resets_show_and_spend(fake_checks, monkeypatch):
                                            ('rate_limited', 'Claude is cooling down, try later'),
                                            ('signed_out', 'Signed out'), ('already', 'That reset was already used'),
                                            ('unconfirmed', "Couldn't confirm the reset. Refresh to check"),
+                                           ('refused', "That reset can't be used now. Refresh to check"),
                                            ('failed', "Couldn't use the reset. Try again later"),
                                            ('crash', "Couldn't use the reset. Try again later")])
 def test_each_reset_outcome_shows_in_plain_words(fake_checks, monkeypatch, outcome, text):
@@ -590,6 +591,35 @@ def test_retry_keeps_key_and_grant_until_settled_and_old_checks_dont_restore(fak
         app.recheck.add('claude')
         app.handle(('result', 'claude', answers['claude'](), None, time.time(), 0.1, list(answers['resets']['claude'])))
         assert [r.count for r in app.states['claude'].resets] == [1]
+
+    drive(app, [(1500, first), (800, again), (800, again), (800, done)])
+
+
+def test_refused_first_try_keeps_no_key_but_a_refused_retry_does(fake_checks, monkeypatch):
+    """A first try Anthropic refuses (say, an expired grant) spent nothing: no key is kept, so the next click is
+    a fresh spend. A refused retry proves nothing about the unsure try before it: the key stays."""
+    _, answers, _ = fake_checks
+    answers['resets']['claude'][:] = [L.Reset('claude', 'weekly', 'Weekly reset', '', 2, None, 'g1')]
+    monkeypatch.setattr(A.messagebox, 'askyesno', lambda *a, **k: True)
+    tries, outcomes = [], ['refused', 'failed', 'refused']
+
+    def use_reset(r, key=None):
+        tries.append(key)
+        return outcomes[len(tries) - 1]
+    monkeypatch.setattr(L, 'use_reset', use_reset)
+    app = A.App(start_hidden=True)
+
+    def first():
+        app.q.put('open')
+        app.root.after(300, lambda: click(app, 'use:claude:weekly'))
+
+    def again():
+        app._reset_note('claude', None)
+        app.root.after(100, lambda: click(app, 'use:claude:weekly'))
+
+    def done():
+        assert len(tries) == 3 and tries[1] != tries[0] and tries[2] == tries[1]
+        assert app.spend_keys == {('claude', 'weekly'): (tries[1], 'g1')}
 
     drive(app, [(1500, first), (800, again), (800, again), (800, done)])
 
