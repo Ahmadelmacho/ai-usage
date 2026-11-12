@@ -612,7 +612,7 @@ def claude_home(tmp_path, monkeypatch):
     (tmp_path / '.claude.json').write_text(json.dumps({'oauthAccount': {'organizationUuid': 'org-1'}}), encoding='utf-8')
     monkeypatch.setenv('CLAUDE_CONFIG_DIR', str(tmp_path))
     monkeypatch.setattr(L, '_version', '2.1.0')
-    monkeypatch.setattr(L, '_claude_resets', {'at': None, 'value': [], 'lock': threading.Lock()})
+    monkeypatch.setattr(L, '_claude_resets', {'at': None, 'value': [], 'account': None, 'lock': threading.Lock()})
     return tmp_path
 
 
@@ -782,3 +782,22 @@ def test_real_spend_paths_are_guarded(monkeypatch):
     monkeypatch.setattr(L, 'CLAUDE_READ_SECS', 1)
     monkeypatch.undo()
     assert L._urlopen.__name__ == 'guarded_open' and L.Session._send.__name__ == 'guarded_send'
+
+
+def test_claude_resets_forget_the_last_account(claude_home, monkeypatch):
+    def sign_in(uuid):
+        (claude_home / '.claude.json').write_text(json.dumps({'oauthAccount': {'organizationUuid': 'org-1',
+                                                                               'accountUuid': uuid}}), encoding='utf-8')
+    sign_in('a')
+    http = use_http(monkeypatch, (200, usage_body(grant())), (429, None))
+    assert L.claude_resets(NOW)
+    sign_in('b')  # another account, a minute later: asked at once, and the old resets aren't shown meanwhile
+    assert L.claude_resets(NOW + 60) == [] and len(http.seen) == 2
+
+
+def test_used_claude_reset_leaves_the_cache_even_when_asking_again_fails(claude_home, monkeypatch):
+    use_http(monkeypatch, (200, usage_body(grant('g1', 2, type='weekly'))), (200, {'result': 'reset'}), (429, None))
+    assert [r.count for r in L.claude_resets(NOW)] == [2]
+    assert L.use_reset(L.Reset('claude', 'weekly', 'Weekly reset', '', 2, None, 'g1'), 'req_1') == 'reset'
+    assert [r.count for r in L._claude_resets['value']] == [1]
+    assert L.without_one(L._claude_resets['value'], 'weekly') == []

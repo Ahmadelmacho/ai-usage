@@ -817,7 +817,7 @@ def _claude_call(method, url, body, timeout):
         return status, None
 
 
-_claude_resets = {'at': None, 'value': [], 'lock': threading.Lock()}
+_claude_resets = {'at': None, 'value': [], 'account': None, 'lock': threading.Lock()}
 
 
 def claude_resets(now=None, force=False):
@@ -825,7 +825,13 @@ def claude_resets(now=None, force=False):
     No login or a signed-out answer -> none, quietly. Too many requests or a network failure -> the last answer."""
     now = time.time() if now is None else now
     c = _claude_resets
+    try:
+        account = claude_account()
+    except (OSError, ValueError):
+        account = c['account']  # couldn't tell (a file mid-write): keep what we had
     with c['lock']:
+        if account != c['account']:  # another account (or signed out): the last one's resets aren't its own
+            c['account'], c['value'], force = account, [], True
         if not force and c['at'] is not None and now - c['at'] < CLAUDE_READ_SECS:
             return c['value']
         c['at'] = now
@@ -898,9 +904,22 @@ def use_reset(reset, key=None):
     key = key or uuid.uuid4().hex
     if reset.provider == 'claude':
         out = use_claude_reset(reset.credit_id, key)
+        if out in SPENT:  # gone, even if asking again below fails and keeps the last answer
+            with _claude_resets['lock']:
+                _claude_resets['value'] = without_one(_claude_resets['value'], reset.kind)
         claude_resets(force=True)
         return out
     return use_codex_reset(key, reset.credit_id)
+
+
+SPENT = ('reset', 'already')  # outcomes after which that reset is used up
+SETTLED = SPENT + ('nothing', 'no_credit')  # outcomes that say for sure what happened to the spend
+
+
+def without_one(resets, kind):
+    """The list with one reset of this kind taken away."""
+    return [r if r.kind != kind else Reset(**{**vars(r), 'count': r.count - 1})
+            for r in resets if r.kind != kind or r.count > 1]
 
 
 def resets_line(resets, now):

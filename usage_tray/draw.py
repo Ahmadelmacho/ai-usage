@@ -187,17 +187,43 @@ def _card(p, x0, y0, x1, row, provider, now):
     _bar(p, x0 + LEFT_COL + 20, y0 + 25, x1 - 20, y0 + CARD_H - 25, row, provider, now)
 
 
+def _resets(p, y, prov, st, note, now, hits):
+    """'Free resets: 2 · ...' in muted text, then a 'Use a reset' link per kind (or the note in their place).
+    shortcut: links sit on one line; 4 kinds at the narrowest window run past its edge. Wrap them if that happens."""
+    f = font('segoeui.ttf', 13 * p.k)
+    if st.resets:
+        p.text(PAD + 1, y + 8, L.resets_line(st.resets, now), f, MUTED, anchor='lm')
+        y += 22
+    if note:
+        p.text(PAD + 1, y + 8, note, f, TEXT, anchor='lm')
+    else:
+        x = PAD + 1
+        for r in st.resets:
+            text = f'Use a {r.label}' if len(st.resets) > 1 else 'Use a reset'
+            w = p.width(text, f)
+            p.text(x, y + 8, text, f, LINK, anchor='lm')
+            hits[f'use:{prov}:{r.kind}'] = (x - 4, y - 3, x + w + 4, y + 19)
+            x += w + 18
+    return y + 22
+
+
 def _note_card(p, x0, y0, x1, text):
     p.rrect(x0, y0, x1, y0 + 60, 8, outline=BORDER)
     p.text(x0 + 19, y0 + 30, text, font('segoeui.ttf', 14 * p.k), MUTED, anchor='lm')
     return 60
 
 
-def window_height(states, now=None):
+def _resets_h(st, note):
+    """Free resets under the cards: a gap, the summary line (when there are resets), then the links or a note."""
+    return 10 + (22 if st.resets else 0) + 22 if st.resets or note else 0
+
+
+def window_height(states, now=None, notes=None):
     h = 64
-    for st in states.values():
+    for prov, st in states.items():
         h += 32 + (22 if st.error or (now is not None and L.stale(st, now)) else 0)
         h += (len(st.rows) * (CARD_H + CARD_GAP) - CARD_GAP) if st.rows else 60
+        h += _resets_h(st, (notes or {}).get(prov))
         h += 22
     return h + PAD - 22
 
@@ -205,18 +231,19 @@ def window_height(states, now=None):
 MAX_W = 960  # content column width on a big or maximized window, like T3's centered panel
 
 
-def render_window(states, now, width=640, scale=1.0, busy=False, height=0, update=None, check=None):
+def render_window(states, now, width=640, scale=1.0, busy=False, height=0, update=None, check=None, notes=None):
     """states: {'codex': ProviderState, 'claude': ProviderState} in display order. width/height = window size
     in logical pixels; content is a column up to MAX_W wide, centered, on a background that fills the window.
 
     update: a newer release tag, shown as an "Update to vX" link by the title.
     check: else, the text of a small "Check for updates" button in that place (None: no button).
+    notes: {provider: text} shown in place of that provider's "Use a reset" links ("Using a reset…", an outcome).
 
-    Returns (image at screen pixels, {'refresh': (x0, y0, x1, y1), 'settings', 'update' or 'check': ...} in screen
-    pixels).
+    Returns (image at screen pixels, {'refresh': (x0, y0, x1, y1), 'settings', 'update' or 'check',
+    'use:<provider>:<kind>': ...} in screen pixels).
     """
     full_w = max(W_MIN, width)
-    content, hits = _render_content(states, now, min(full_w, MAX_W), scale, busy, update, check)
+    content, hits = _render_content(states, now, min(full_w, MAX_W), scale, busy, update, check, notes or {})
     full = (round(full_w * scale), max(content.height, round(height * scale)))
     if full == content.size:
         return content, hits
@@ -226,8 +253,9 @@ def render_window(states, now, width=640, scale=1.0, busy=False, height=0, updat
     return img, {name: (x0 + ox, y0, x1 + ox, y1) for name, (x0, y0, x1, y1) in hits.items()}
 
 
-def _render_content(states, now, width, scale, busy, update=None, check=None):
-    height = window_height(states, now)
+def _render_content(states, now, width, scale, busy, update=None, check=None, notes=None):
+    notes = notes or {}
+    height = window_height(states, now, notes)
     k = scale * SS
     img = Image.new('RGB', (round(width * k), round(height * k)), BG)
     p = Pen(img, k)
@@ -283,6 +311,8 @@ def _render_content(states, now, width, scale, busy, update=None, check=None):
             y -= CARD_GAP
         else:
             y += _note_card(p, PAD, y, width - PAD, 'Checking…' if busy or not st.error else 'No data yet')
+        if _resets_h(st, notes.get(prov)):
+            y = _resets(p, y + 10, prov, st, notes.get(prov), now, hits)
         y += 22
 
     out = img.resize((round(width * scale), round(height * scale)), Image.LANCZOS)
