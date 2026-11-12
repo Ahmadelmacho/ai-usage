@@ -684,3 +684,21 @@ def test_settings_buttons_ease_on_hover(fake_checks, monkeypatch):
         assert all(r.cget('cursor') == 'hand2' for k, (r, *_) in app.tk_hover.items() if k.startswith('tk:radio'))
 
     drive(app, [(300, opened), (300, hover), (400, hovered), (400, back)])
+
+
+def test_minimized_during_a_check_stops_the_spin(fake_checks, monkeypatch):
+    monkeypatch.setattr(A.anim, 'motion_on', lambda: True)
+    app = A.App(start_hidden=True)
+
+    def shown():
+        app.open_window()
+
+    def click_then_minimize():
+        app.label.event_generate('<Button-1>', **center(app, 'refresh'))
+        assert app.spinning
+        app.root.iconify()
+
+    def stopped():
+        assert not app.spinning and not app.anim.running and app.anim.job is None
+
+    drive(app, [(1500, shown), (500, click_then_minimize), (2000, stopped)])

@@ -312,7 +312,7 @@ class App:
     def _note_out(self):
         """Fade "Up to date" out, then put the button's own text back (it fades in)."""
         self.fade_to('fade:check', 0.0)
-        self.note_job = self.root.after(anim.FADE_MS, self._set_note, None)
+        self.note_job = self.root.after(self.fade_ms(), self._set_note, None)
 
     def interval(self, p):
         """5 s normally; doubles with each failure in a row, up to 5 min, so a broken login can't spin the CPU."""
@@ -521,6 +521,9 @@ class App:
                 fx[k] = None
         return fx
 
+    def fade_ms(self):
+        return anim.FADE_MS if self.anim.motion() else 0
+
     def fade_to(self, key, value):
         self.anim.to(key, value, anim.FADE_MS, start=self.anim.value(key, 1.0))
 
@@ -565,6 +568,9 @@ class App:
         self.paint_tk_hover()
         if self.root.state() in ('normal', 'zoomed'):
             self.render()
+        elif self.spinning:  # minimized mid-check: nothing draws, so stop the one tween that never ends by itself
+            self.anim.set('spin', 0.0)
+            self.spinning = False
 
     def set_hover(self, name):
         if name == self.hover:
@@ -715,7 +721,7 @@ class App:
     def _reset_out(self, p):
         """Fade the outcome out, then put the links back (they fade in)."""
         self.fade_to(f'fade:{p}', 0.0)
-        self.reset_jobs[p] = self.root.after(anim.FADE_MS, self._reset_note, p, None)
+        self.reset_jobs[p] = self.root.after(self.fade_ms(), self._reset_note, p, None)
 
     # ---------- settings ----------
 
