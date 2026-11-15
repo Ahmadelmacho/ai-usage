@@ -25,7 +25,8 @@ The app looks for a new release a minute after it starts and every 6 hours after
 
 ## What it shows
 
-- Orange number: Claude's weekly % left. White number: Codex's 5-hour % left, or the weekly one if your plan has no 5-hour limit. Both turn amber at 25% and red at 10%.
+- Orange number: Claude's 5-hour % left, or the weekly one if your plan has no 5-hour limit. White number: Codex's 5-hour % left, or the weekly one if your plan has no 5-hour limit. Both turn amber at 25% and red at 10%.
+- If Claude Code or Codex is not installed or not signed in, it gets no number. The window shows a small "Not installed" or "Not signed in" card for it, and the number comes back by itself within 5 minutes of a sign-in (or at once on Refresh). If neither one works, the Claude number stays as "–" so you can still open the app.
 - Hover a number for reset times. Click it to open the window. Right-click for Check for updates, Refresh, Open and Close.
 - It checks every 5 seconds. When a check fails, it keeps showing the last good numbers and tries again a little later.
 - Free resets: when Claude or Codex gives you free limit resets, the window shows how many you have, of which kind, and when the first one expires. Each kind has a **Use a reset** link. It asks "Are you sure?" first, because a used reset can't be given back.

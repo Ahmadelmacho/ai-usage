@@ -260,6 +260,9 @@ def _resets_h(st, note):
 def window_height(states, now=None, notes=None):
     h = 64
     for prov, st in states.items():
+        if st.missing:  # name and a small card that says why, nothing else
+            h += 32 + 60 + 22
+            continue
         h += 32 + (22 if st.error or (now is not None and L.stale(st, now)) else 0)
         h += (len(st.rows) * (CARD_H + CARD_GAP) - CARD_GAP) if st.rows else 60
         h += _resets_h(st, (notes or {}).get(prov))
@@ -272,7 +275,7 @@ MAX_W = 960  # content column width on a big or maximized window, like T3's cent
 
 def render_window(states, now, width=640, scale=1.0, busy=False, height=0, update=None, check=None, notes=None,
                   fx=None, parts=None):
-    """states: {'codex': ProviderState, 'claude': ProviderState} in display order. width/height = window size
+    """states: {'claude': ProviderState, 'codex': ProviderState} in display order. width/height = window size
     in logical pixels; content is a column up to MAX_W wide, centered, on a background that fills the window.
 
     update: a newer release tag, shown as an "Update to vX" link by the title.
@@ -361,6 +364,9 @@ def _render_content(states, now, width, scale, busy, update, check, notes, fx, p
         provider_logo(p, prov, PAD + 9, y + 11, 17)
         p.text(PAD + 26, y + 11, names[prov], font('seguisb.ttf', 15.5 * k), TEXT, anchor='lm')
         y += 32
+        if st.missing:  # "Not installed" / "Not signed in": no bars, resets or error line
+            y += _note_card(p, PAD, y, width - PAD, st.missing) + 22
+            continue
         if st.error:
             shown = f' Showing {L.clock(st.checked_at)}.' if st.checked_at and st.rows else ''
             p.text(PAD + 1, y + 8, f"Couldn't check: {st.error}.{shown}", font('segoeui.ttf', 13 * k), WARN,

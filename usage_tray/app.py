@@ -1,4 +1,5 @@
-"""AI Usage: two tray numbers (Claude weekly % left, Codex 5-hour % left) and a Limits window like T3 Code's."""
+"""AI Usage: two tray numbers (Claude 5-hour % left, or weekly on a plan with no 5-hour limit; Codex 5-hour % left)
+and a Limits window like T3 Code's. A provider that is not installed or not signed in gets no tray number."""
 import ctypes
 import json
 import logging
@@ -67,8 +68,29 @@ class TrayIcon(Win32Icon):
         self._uid = uid
         self._lock = threading.RLock()
         self._menu_open = self._menu_stale = False
+        self._want = True  # shown or hidden, as show() last asked
         super().__init__(*args, **kwargs)
         self._message_handlers[WM_REBUILD_MENU] = self._on_rebuild_menu
+
+    def run(self):
+        super().run(lambda icon: icon.show())
+
+    def show(self, want=None):
+        """Show or hide the icon (None: apply the last wish). Before its message loop is ready this only remembers
+        it, and run() applies it."""
+        with self._lock:
+            if want is not None:
+                self._want = want
+            if self._running:
+                self.visible = self._want
+
+    def _on_taskbarcreated(self, wparam, lparam):  # Explorer restarted: re-add, unless a hide runs at that moment
+        with self._lock:
+            super()._on_taskbarcreated(wparam, lparam)
+
+    def _on_display_change(self, wparam, lparam):
+        with self._lock:
+            super()._on_display_change(wparam, lparam)
 
     def rebuild_menu(self):
         """Re-read the menu items' text and visibility. pystray destroys and remakes the native menu, so do it on
@@ -145,7 +167,7 @@ def work_area(hwnd=None):
 class App:
     def __init__(self, start_hidden):
         self.q = queue.Queue()
-        self.states = {'codex': L.ProviderState(), 'claude': L.ProviderState()}  # window order, as in T3
+        self.states = {'claude': L.ProviderState(), 'codex': L.ProviderState()}  # window order: Claude on top
         self.load_cache()
         self.sched = {p: {'busy': False, 'last': 0.0, 'fails': 0} for p in self.states}  # per provider
         self.counts = {p: self.new_counts() for p in self.states}  # checks since the last health line
@@ -228,7 +250,7 @@ class App:
 
     def save_cache(self):
         data = json.dumps({p: s.to_json() for p, s in self.states.items()})
-        rows = json.dumps({p: (s.to_json()['rows'], s.to_json()['resets']) for p, s in self.states.items()})
+        rows = json.dumps({p: {k: v for k, v in s.to_json().items() if k != 'checked_at'} for p, s in self.states.items()})
         if rows == self.saved and time.time() - self.saved_at < 300:
             return  # numbers unchanged: write at most every 5 minutes
         tmp = CACHE + '.tmp'
@@ -264,13 +286,16 @@ class App:
             else:
                 rows, resets = fetch_codex()
                 sent_at = time.time()
-            self.q.put(('result', p, rows, None, sent_at, time.time() - t0, resets))
+            self.q.put(('result', p, rows, None, sent_at, time.time() - t0, resets, None))
+        except L.Unavailable as e:
+            log.info('%s: %s', p, e)
+            self.q.put(('result', p, None, None, time.time(), time.time() - t0, None, str(e)))
         except L.ProbeError as e:
             log.warning('%s check failed: %s', p, e)
-            self.q.put(('result', p, None, str(e), time.time(), time.time() - t0, None))
+            self.q.put(('result', p, None, str(e), time.time(), time.time() - t0, None, None))
         except Exception:
             log.exception('%s check crashed', p)
-            self.q.put(('result', p, None, 'unexpected error (see app.log)', time.time(), time.time() - t0, None))
+            self.q.put(('result', p, None, 'unexpected error (see app.log)', time.time(), time.time() - t0, None, None))
 
     @staticmethod
     def _claude_resets(force):
@@ -315,7 +340,10 @@ class App:
         self.note_job = self.root.after(self.fade_ms(), self._set_note, None)
 
     def interval(self, p):
-        """5 s normally; doubles with each failure in a row, up to 5 min, so a broken login can't spin the CPU."""
+        """5 s normally; doubles with each failure in a row, up to 5 min, so a broken login can't spin the CPU.
+        Not installed or signed out: every 5 min, so it comes back by itself (Refresh asks at once)."""
+        if self.states[p].missing:
+            return MAX_BACKOFF_SECS
         return min(MAX_BACKOFF_SECS, REFRESH_SECS * 2 ** min(self.sched[p]['fails'], 10))
 
     def busy(self):
@@ -369,10 +397,13 @@ class App:
                 self.recheck.add(p)
             self.refresh(manual=True, only=[p], force=False)  # the Claude spend already asked its resets again
         elif msg[0] == 'result':
-            _, p, rows, err, ts, secs, resets = msg
+            _, p, rows, err, ts, secs, resets, missing = msg
             st, s, c = self.states[p], self.sched[p], self.counts[p]
-            if rows is not None:
+            if missing:  # not installed or signed out: its old numbers and resets go, the card says why
+                st.rows, st.resets, st.checked_at, st.error, st.missing = [], [], None, None, missing
+            elif rows is not None:
                 st.rows, st.checked_at, st.error = rows, L.numbers_time(st, rows, ts, time.time()), None
+                st.missing = None
             else:
                 st.error = err
             if resets is not None and p not in self.recheck:  # a check begun before a spend has old resets
@@ -459,7 +490,9 @@ class App:
     def update_ui(self):
         now = self.last_ui = time.time()
         n = tray_size()
+        gone = {p for p, st in self.states.items() if st.missing}
         for p, ic in self.icons.items():
+            ic.show(p not in gone or (p == 'claude' and gone == set(self.icons)))  # one stays, so the app can be opened
             st = self.states[p]
             row = L.tray_row(p, st.rows)
             left = L.left_pct(row, now) if row else None
@@ -489,7 +522,7 @@ class App:
         self.start_motion(busy, notes, now)
         shown = [(L.left_pct(r, now), L.countdown(r, now), L.pace(r, now))  # what each row shows right now
                  for st in self.states.values() for r in st.rows]
-        sig = (repr([(st.rows, st.error, L.stale(st, now)) for st in self.states.values()]), shown,
+        sig = (repr([(st.rows, st.error, st.missing, L.stale(st, now)) for st in self.states.values()]), shown,
                [st.checked_at and L.clock(st.checked_at) for st in self.states.values()], busy, w, h, s, int(now // 60),
                self.update_tag, self.check_text(), repr([st.resets for st in self.states.values()]), notes)
         fx = self.fx()
