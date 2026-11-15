@@ -643,12 +643,9 @@ def test_claude_resets_several_kinds():
     assert rs[3].description == 'Refills your 5-hour and weekly limits.'
 
 
-def test_resets_line_and_tooltip():
+def test_resets_tooltip():
     rs = [L.Reset('claude', 'weekly', 'Weekly reset', '', 1, 1_900_000_000.0),
           L.Reset('claude', 'full', 'Full reset', '', 1, NOW - 5)]
-    line = L.resets_line(rs, NOW)
-    assert line.startswith('Free resets: 2 · Weekly reset ×1, Full reset ×1 · first expires ')
-    assert L.resets_line([], NOW) is None
     st = L.ProviderState([row(5, 60)], NOW, resets=rs)
     assert L.tooltip('Claude Code', st, NOW).split('\n')[1] == '2 free resets'
     assert 'free reset' not in L.tooltip('Claude Code', L.ProviderState([row(5, 60)], NOW), NOW)
@@ -887,3 +884,83 @@ def test_used_claude_reset_leaves_the_cache_even_when_asking_again_fails(claude_
     assert L.use_reset(L.Reset('claude', 'weekly', 'Weekly reset', '', 2, None, 'g1'), 'req_1') == 'reset'
     assert [r.count for r in L._claude_resets['value']] == [1]
     assert L.without_one(L._claude_resets['value'], 'weekly') == []
+
+
+# ---------- the hover card: times, plan names and who is signed in ----------
+
+def test_span_and_when_read_like_t3():
+    from datetime import datetime
+    assert [L.span(s) for s in (0, 59, 27 * 60 + 30, 3720, 5 * 86400 + 9 * 3600)] == ['0m', '0m', '27m', '1h 2m', '5d 9h']
+    now = datetime(2026, 11, 15, 8, 20).timestamp()
+    at = lambda *a: datetime(*a).timestamp()
+    assert L.when(at(2026, 11, 15, 14, 5), now) == '2:05 PM'
+    assert L.when(at(2026, 11, 16, 2, 23), now) == 'tomorrow at 2:23 AM'
+    assert L.when(at(2026, 11, 14, 23, 0), now) == 'yesterday at 11:00 PM'
+    assert L.when(at(2026, 11, 19, 22, 0), now) == '11/19 10:00 PM'
+    assert L.when(at(2027, 1, 2, 9, 0), now) == '1/2/2027 9:00 AM'
+
+
+@pytest.mark.parametrize('sub, plan', [
+    ('max', 'Claude Max Subscription'), ('pro', 'Claude Pro Subscription'), ('team', 'Claude Team Subscription'),
+    ('claude_max_20x_subscription', 'Claude Ultra Subscription'), ('Claude Max Subscription', 'Claude Max Subscription'),
+    ('some_new_tier', 'Claude Some New Tier Subscription'), (None, None), ('  ', None), (5, None),
+])
+def test_claude_plan_names_like_t3(sub, plan):
+    assert L.claude_plan(sub) == plan
+
+
+def test_codex_plan_names_like_t3():
+    assert L.codex_plan('plus') == 'ChatGPT Plus Subscription' and L.codex_plan('pro') == 'ChatGPT Pro 200 Subscription'
+    assert L.codex_plan('mystery') is None and L.codex_plan(None) is None  # never a guess
+
+
+@pytest.mark.parametrize('account, who', [
+    ({'email': ' you@example.com ', 'subscriptionType': 'max', 'tokenSource': 'claude.ai'},
+     {'email': 'you@example.com', 'plan': 'Claude Max Subscription'}),
+    ({'tokenSource': 'claude.ai'}, {'email': None, 'plan': None}),  # fields it can't get stay out of the card
+    ({'email': 7, 'subscriptionType': ''}, {'email': None, 'plan': None}),
+    (None, None), ('junk', None),
+])
+def test_claude_who(account, who):
+    assert L.claude_who(account) == who
+
+
+CHATGPT = {'account': {'type': 'chatgpt', 'email': 'you@example.com', 'planType': 'plus'}, 'requiresOpenaiAuth': True}
+
+
+@pytest.mark.parametrize('read, result, who', [
+    (CHATGPT, {'rateLimits': {'planType': 'pro'}}, {'email': 'you@example.com', 'plan': 'ChatGPT Pro 200 Subscription'}),
+    (CHATGPT, {'rateLimits': {'planType': 'unknown'}}, {'email': 'you@example.com', 'plan': 'ChatGPT Plus Subscription'}),
+    (CHATGPT, {}, {'email': 'you@example.com', 'plan': 'ChatGPT Plus Subscription'}),
+    ({'account': {'type': 'chatgpt'}}, {'rateLimits': {'planType': 'mystery'}}, {'email': None, 'plan': None}),
+    ({'account': {'type': 'apiKey'}}, {}, None),  # an API key: no person, no plan
+    ({'account': None}, {}, None), (None, {}, None), ('junk', None, None),
+])
+def test_codex_who(read, result, who):
+    assert L.codex_who(read, result) == who
+
+
+def test_codex_greeting_is_the_account_read_answer():
+    assert L.CODEX.greet({'id': 'account', 'result': CHATGPT}) == CHATGPT
+    assert L.CODEX.greet({'id': 2, 'result': {'rateLimits': {}}}) is None  # a check's answer, not the greeting
+    assert L.CODEX.greet({'id': 'account', 'error': {'message': 'unknown method'}}) is None  # an older Codex
+
+
+def test_claude_greeting_gives_email_and_plan(tmp_path, monkeypatch):
+    script = tmp_path / 'fake_claude.py'
+    script.write_text(textwrap.dedent(FAKE_CLAUDE), encoding='utf-8')
+    account = {'tokenSource': 'claude.ai', 'apiProvider': 'firstParty', 'email': 'you@example.com',
+               'subscriptionType': 'max'}
+    s = L.Session([sys.executable, '-u', str(script), json.dumps(account), json.dumps(claude_payload(seven_day=WEEKLY))],
+                  L.CLAUDE.hello, greet=L.CLAUDE.greet)
+    monkeypatch.setattr(L, 'CLAUDE', s)
+    try:
+        L.fetch_claude()
+        assert L.claude_who(s.greeting()) == {'email': 'you@example.com', 'plan': 'Claude Max Subscription'}
+    finally:
+        s.close()
+
+
+def test_who_is_never_saved():
+    st = L.ProviderState([row(5, 60)], NOW, account={'email': 'you@example.com', 'plan': 'Claude Max Subscription'})
+    assert 'account' not in st.to_json() and 'you@example.com' not in repr(st)

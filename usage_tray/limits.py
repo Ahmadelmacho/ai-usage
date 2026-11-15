@@ -57,6 +57,8 @@ class ProviderState:
     error: str | None = None  # last attempt's failure, None when it worked
     resets: list['Reset'] = field(default_factory=list)
     missing: str | None = None  # 'Not installed' / 'Not signed in' (see Unavailable) until a check works again
+    # {'email', 'plan'} for the hover card (claude_who / codex_who): in memory only, never saved, logged or shown in repr
+    account: dict | None = field(default=None, repr=False, compare=False)
 
     def to_json(self):
         return {'rows': [asdict(r) for r in self.rows], 'checked_at': self.checked_at,
@@ -468,7 +470,10 @@ CODEX = Session(lambda: _codex_exe() + ['app-server'] + [
     a for f in ('plugins', 'plugin_discovery_prefetch', 'remote_plugin', 'apps', 'in_app_updates',
                 'skill_mcp_dependency_install') for a in ('--disable', f)], [
     {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': 'ai-usage', 'version': '1.0'}}},
-    {'jsonrpc': '2.0', 'method': 'initialized'}], name='codex', login=lambda: codex_login())
+    {'jsonrpc': '2.0', 'method': 'initialized'},
+    {'jsonrpc': '2.0', 'id': 'account', 'method': 'account/read', 'params': {}}],  # who is signed in, as T3 asks
+    name='codex', login=lambda: codex_login(),
+    greet=lambda m: m['result'] if m.get('id') == 'account' and isinstance(m.get('result'), dict) else None)
 
 
 def ask_claude():
@@ -504,6 +509,69 @@ def claude_signed_out(account):
     or another provider (Bedrock, Vertex) is someone signed in, with no plan limits."""
     return (isinstance(account, dict) and account.get('tokenSource') == 'none' and not account.get('apiKeySource')
             and account.get('apiProvider', 'firstParty') == 'firstParty')
+
+
+# ---------- who is signed in: the hover card's email and plan, read the way T3 reads them ----------
+# Both come from answers the CLIs already give (Claude: initialize; Codex: account/read and rateLimits/read).
+# They live only in ProviderState.account: never saved, logged or sent anywhere.
+
+def _text(v):
+    return v.strip() if isinstance(v, str) and v.strip() else None
+
+
+CLAUDE_PLANS = {'claudemaxsubscription': 'Max', 'claudemax5xsubscription': 'Max', 'claudemax20xsubscription': 'Ultra',
+                'claudeenterprisesubscription': 'Enterprise', 'claudeteamsubscription': 'Team',
+                'claudeprosubscription': 'Pro', 'claudefreesubscription': 'Free', 'max': 'Max', 'maxplan': 'Max',
+                'max5': 'Max', 'max20': 'Ultra', 'enterprise': 'Enterprise', 'team': 'Team', 'pro': 'Pro',
+                'free': 'Free'}
+CODEX_PLANS = {'free': 'ChatGPT Free Subscription', 'go': 'ChatGPT Go Subscription', 'plus': 'ChatGPT Plus Subscription',
+               'pro': 'ChatGPT Pro 200 Subscription', 'prolite': 'ChatGPT Pro 100 Subscription',
+               'promax': 'ChatGPT Pro 500 Subscription',
+               'self_serve_business_prolite': 'ChatGPT Business Premium Subscription',
+               'team': 'ChatGPT Business Subscription', 'self_serve_business_usage_based': 'ChatGPT Business Subscription',
+               'business': 'ChatGPT Business Subscription', 'ent26': 'ChatGPT Enterprise Subscription',
+               'enterprise_cbp_automation': 'ChatGPT Enterprise Subscription',
+               'enterprise_cbp_usage_based': 'ChatGPT Enterprise Subscription',
+               'enterprise': 'ChatGPT Enterprise Subscription', 'edu': 'ChatGPT Edu Subscription',
+               'edu_plus': 'ChatGPT Edu Subscription', 'edu_pro': 'ChatGPT Edu Subscription',
+               'unknown': 'ChatGPT Subscription'}
+
+
+def claude_plan(subscription_type):
+    """T3's plan name for Claude's subscriptionType ('max' -> 'Claude Max Subscription'), or None."""
+    sub = _text(subscription_type)
+    if not sub:
+        return None
+    flat = lambda s: re.sub(r'[\s_-]+', '', s.lower())
+    label = CLAUDE_PLANS.get(flat(sub)) or ' '.join(w[0].upper() + w[1:].lower() for w in re.split(r'[\s_-]+', sub) if w)
+    n = flat(label)
+    if n.startswith('claude'):
+        return label if n.endswith('subscription') else f'{label} Subscription'
+    return f'Claude {label}' if n.endswith('subscription') else f'Claude {label} Subscription'
+
+
+def codex_plan(plan_type):
+    """T3's plan name for a Codex planType ('plus' -> 'ChatGPT Plus Subscription'), or None for one it doesn't know."""
+    return CODEX_PLANS.get(plan_type) if isinstance(plan_type, str) else None
+
+
+def claude_who(account):
+    """{'email', 'plan'} from the `account` part of Claude's answer to initialize, or None."""
+    if not isinstance(account, dict):
+        return None
+    return {'email': _text(account.get('email')), 'plan': claude_plan(account.get('subscriptionType'))}
+
+
+def codex_who(account_read, result):
+    """{'email', 'plan'} for a ChatGPT login: the email from account/read, the plan from the rateLimits/read answer
+    (else the account's own planType). None for any other login or an unknown answer."""
+    acct = account_read.get('account') if isinstance(account_read, dict) else None
+    if not isinstance(acct, dict) or acct.get('type') != 'chatgpt':
+        return None
+    rl = result.get('rateLimits') if isinstance(result, dict) else None
+    usage = rl.get('planType') if isinstance(rl, dict) else None
+    return {'email': _text(acct.get('email')),
+            'plan': (None if usage == 'unknown' else codex_plan(usage)) or codex_plan(acct.get('planType'))}
 
 
 CODEX_SIGNED_OUT = 'codex account authentication required'  # an API-key login says 'chatgpt authentication ...'
@@ -627,18 +695,33 @@ def pace(row, now):
     return 'under' if diff > 5 else 'over' if diff < -5 else 'on'
 
 
+def span(secs):
+    """'4d 13h', '18h 3m' or '27m' (T3's duration words)."""
+    s = max(0, int(secs))
+    d, h, m = s // 86400, s % 86400 // 3600, s % 3600 // 60
+    return f'{d}d {h}h' if d else f'{h}h {m}m' if h else f'{m}m'
+
+
 def countdown(row, now):
     if row.resets_at is None:
         return None
     s = int(row.resets_at - now)
-    if s <= 0:
-        return 'now'
-    d, h, m = s // 86400, s % 86400 // 3600, s % 3600 // 60
-    return f'{d}d {h}h' if d else f'{h}h {m}m' if h else f'{max(m, 1)}m'
+    return 'now' if s <= 0 else span(max(s, 60))
 
 
 def clock(ts):
     return datetime.fromtimestamp(ts).strftime('%I:%M %p').lstrip('0')
+
+
+def when(ts, now):
+    """T3's date for a time: '2:23 AM' today, 'tomorrow at 2:23 AM', 'yesterday at ...', else '11/19 10:00 PM'."""
+    d, today = datetime.fromtimestamp(ts), datetime.fromtimestamp(now)
+    days = (d.date() - today.date()).days
+    if days == 0:
+        return clock(ts)
+    if days in (1, -1):
+        return f"{'tomorrow' if days == 1 else 'yesterday'} at {clock(ts)}"
+    return f"{d.month}/{d.day}{'' if d.year == today.year else f'/{d.year}'} {clock(ts)}"
 
 
 STALE_SECS = 120  # numbers older than this show their own time ("numbers from 3:00 PM") instead of "checked"
@@ -974,15 +1057,3 @@ def without_one(resets, kind):
     """The list with one reset of this kind taken away."""
     return [r if r.kind != kind else Reset(**{**vars(r), 'count': r.count - 1})
             for r in resets if r.kind != kind or r.count > 1]
-
-
-def resets_line(resets, now):
-    """'Free resets: 2 · Weekly reset ×1, Full reset ×1 · first expires Nov 20', or None when there are none."""
-    if not resets:
-        return None
-    line = f'Free resets: {sum(r.count for r in resets)} · ' + ', '.join(f'{r.label} ×{r.count}' for r in resets)
-    exp = [r.expires_at for r in resets if r.expires_at and r.expires_at > now]
-    if exp:
-        d = datetime.fromtimestamp(min(exp))
-        line += f" · first expires {d.strftime('%b')} {d.day}"
-    return line
