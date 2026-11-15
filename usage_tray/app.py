@@ -319,8 +319,9 @@ class App:
     def _check_updates(self):
         try:
             self.q.put(('checked', update.check(strict=True), None))
-        except Exception:
-            self.q.put(('checked', None, "Couldn't check"))
+        except Exception as e:
+            until = update.busy_until(e)
+            self.q.put(('checked', None, f'GitHub busy, try at {L.clock(until)}' if until else "Couldn't check"))
 
     def check_text(self):
         return 'Checking…' if self.checking else self.check_note or 'Check for updates'

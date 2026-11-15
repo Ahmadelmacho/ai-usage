@@ -38,7 +38,8 @@ def test_maximized_window_is_filled_and_centered(scale):
     assert img.getpixel((10, 700)) == bg and img.getpixel((2550, 1390)) == bg
 
 
-@pytest.mark.parametrize('text', ['Check for updates', 'Checking…', 'Up to date (v10.10.10)', "Couldn't check"])
+@pytest.mark.parametrize('text', ['Check for updates', 'Checking…', 'Up to date (v10.10.10)', "Couldn't check",
+                                  'GitHub busy, try at 12:59 PM'])
 def test_check_button_fits_by_the_title_and_moves_nothing(text):
     st = states()
     plain, _ = draw.render_window(st, NOW, draw.W_MIN, 1.0)

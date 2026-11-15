@@ -6,6 +6,7 @@ import re
 import ssl
 import subprocess
 import tempfile
+import time
 import urllib.request
 
 import truststore
@@ -53,6 +54,23 @@ def check(api=API, current=__version__, strict=False):
     global offered
     offered = tag
     return tag
+
+
+def busy_until(e):
+    """When GitHub refused a check for too many asks (60 an hour per internet address without a sign-in), the
+    epoch second its count refills, else None."""
+    h = getattr(e, 'headers', None)
+    if getattr(e, 'code', None) not in (403, 429) or h is None:
+        return None
+    times = []
+    for ok, value in ((h.get('x-ratelimit-remaining') == '0', lambda: float(h['x-ratelimit-reset'])),
+                      (bool(h.get('retry-after')), lambda: time.time() + float(h['retry-after']))):
+        try:
+            if ok:
+                times.append(value())
+        except (TypeError, ValueError):
+            pass
+    return max(times, default=None)  # both given: the later one, as GitHub asks
 
 
 CREATE_NEW_CONSOLE = 0x00000010
