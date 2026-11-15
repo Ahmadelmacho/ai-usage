@@ -1,6 +1,7 @@
 """Update check against GitHub Releases, and the one-click update (runs get.ps1 in a visible PowerShell window)."""
 import json
 import logging
+import math
 import os
 import re
 import ssl
@@ -70,6 +71,9 @@ def busy_until(e):
                 times.append(value())
         except (TypeError, ValueError):
             pass
+    now = time.time()
+    # a time that is not a real one, or more than a day away, would break the clock text and leave the button stuck
+    times = [t for t in times if math.isfinite(t) and now - 60 <= t <= now + 86400]
     return max(times, default=None)  # both given: the later one, as GitHub asks
 
 

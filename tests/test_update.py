@@ -133,11 +133,17 @@ def test_check_verifies_certificates_with_windows(monkeypatch):
     assert seen['context'].verify_mode == ssl.CERT_REQUIRED and seen['context'].check_hostname is True
 
 
+SOON = int(__import__('time').time()) + 1800
+
+
 @pytest.mark.parametrize('status, headers, want', [
-    (403, {'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1794722000'}, 1794722000.0),
-    (429, {'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1794722000'}, 1794722000.0),
+    (403, {'x-ratelimit-remaining': '0', 'x-ratelimit-reset': str(SOON)}, float(SOON)),
+    (429, {'x-ratelimit-remaining': '0', 'x-ratelimit-reset': str(SOON)}, float(SOON)),
+    (403, {'x-ratelimit-remaining': '0', 'x-ratelimit-reset': 'inf'}, None),
+    (403, {'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1e300'}, None),
+    (403, {'retry-after': 'nan'}, None),
     (403, {'x-ratelimit-remaining': '12'}, None),  # some other 403
-    (404, {'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1794722000'}, None),
+    (404, {'x-ratelimit-remaining': '0', 'x-ratelimit-reset': str(SOON)}, None),
     (403, {'x-ratelimit-remaining': '0', 'x-ratelimit-reset': 'soon'}, None),
 ])
 def test_busy_until_reads_githubs_refill_time(api, status, headers, want):
