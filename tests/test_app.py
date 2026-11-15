@@ -155,10 +155,67 @@ def test_full_cycle(fake_checks, monkeypatch):
     assert all(not t.is_alive() for t in app.icon_threads)  # Close removed both tray icons
 
 
+def test_missing_provider_hides_its_icon_and_comes_back(fake_checks, monkeypatch):
+    """Not installed / not signed in: no tray icon, old numbers gone, a slow check. A plain failure keeps the icon
+    and numbers. With both missing, the Claude icon stays as "–" so the app can still be opened."""
+    calls, answers, tmp = fake_checks
+    codex_rows = answers['codex']
+    old = L.ProviderState(codex_rows(), NOW - 600)  # numbers from an earlier run, now not installed
+    (tmp / 'last.json').write_text(json.dumps({'codex': old.to_json()}))
+
+    def missing(text):
+        def fetch():
+            raise L.Unavailable(text)
+        return fetch
+    answers['codex'] = missing(L.NOT_INSTALLED)
+    app = A.App(start_hidden=True)
+    assert app.states['codex'].rows == old.rows and list(app.states) == ['claude', 'codex']  # Claude on top
+
+    def first_check():
+        st = app.states['codex']
+        assert st.missing == 'Not installed' and st.rows == [] and st.error is None
+        assert not app.icons['codex'].visible and app.icons['claude'].visible
+        assert app.shown['claude'][:2] == ('70', 'ok')
+        saved = json.loads((tmp / 'last.json').read_text())['codex']
+        assert saved['rows'] == [] and saved['missing'] == 'Not installed'  # the old numbers don't come back
+        assert app.interval('codex') == 300 and app.interval('claude') == 60
+        answers['codex'] = codex_rows  # installed and signed in now
+        app.q.put('refresh')
+
+    def back():
+        assert app.states['codex'].missing is None and app.icons['codex'].visible
+        assert app.shown['codex'][:2] == ('20', 'amber')
+
+        def offline():
+            raise L.ProbeError('network error')
+        answers['codex'] = offline
+        app.q.put('refresh')
+
+    def failure_keeps_it():
+        st = app.states['codex']
+        assert st.error == 'network error' and len(st.rows) == 2 and st.missing is None
+        assert app.icons['codex'].visible and app.shown['codex'][0] == '20'
+        answers['claude'] = missing(L.NOT_SIGNED_IN)
+        answers['codex'] = missing(L.NOT_INSTALLED)
+        app.q.put('refresh')
+
+    def both_missing():
+        assert app.icons['claude'].visible and not app.icons['codex'].visible
+        assert app.shown['claude'][:2] == ('–', 'none')
+        assert app.icons['claude'].title == 'Claude Code · not signed in'
+        app.q.put('open')
+
+    def window_fits():
+        assert app.root.winfo_height() >= A.draw.window_height(app.states)
+        assert not any(k.startswith('use:') for k in app.hits)
+
+    drive(app, [(1500, first_check), (800, back), (800, failure_keeps_it), (800, both_missing), (600, window_fits)])
+
+
 class Bare:
     """Just the state App.load_cache works on (Tk can only start once per test run reliably)."""
     def __init__(self):
-        self.states = {'codex': L.ProviderState(), 'claude': L.ProviderState()}
+        self.states = {'claude': L.ProviderState(), 'codex': L.ProviderState()}
 
 
 def test_starts_from_saved_numbers(fake_checks):
@@ -201,9 +258,13 @@ def test_second_copy_opens_the_first_ones_window():
 def test_backoff_doubles_to_five_minutes():
     class S:
         sched = {'claude': {'fails': 0}}
+        states = {'claude': L.ProviderState()}
     for fails, secs in ((0, 5), (1, 10), (2, 20), (5, 160), (6, 300), (50, 300)):
         S.sched['claude']['fails'] = fails
         assert A.App.interval(S, 'claude') == secs
+    S.sched['claude']['fails'] = 0
+    S.states['claude'].missing = L.NOT_INSTALLED
+    assert A.App.interval(S, 'claude') == 300  # not installed or signed out: a slow check, so it comes back
 
 
 def test_update_shows_only_when_newer(fake_checks, monkeypatch):
@@ -289,6 +350,24 @@ def test_menu_rebuild_waits_while_the_menu_is_open(monkeypatch):
     assert built == [1]  # rebuilt once it closed
     icon._on_rebuild_menu(0, 0)
     assert built == [1, 1]
+
+
+def test_tray_icon_hidden_before_its_loop_starts_stays_hidden(monkeypatch):
+    icon = A.TrayIcon(9, 'ai-usage-test', A.draw.render_tray('1', 'ok', 'claude', 16), 'test',
+                      A.Menu(A.MenuItem('Close', lambda: None)))
+    calls = []
+    for name in ('_show', '_hide', '_update_icon'):
+        monkeypatch.setattr(icon, name, lambda name=name: calls.append(name))
+    icon.show(False)  # before the icon's loop runs: only remembered
+    assert calls == [] and not icon.visible
+    icon._running = True
+    icon.show()  # what run()'s setup does once the loop is ready: the last wish, not a stale True
+    assert calls == [] and not icon.visible
+    icon.show(True)
+    assert icon.visible and calls[-1] == '_show'
+    icon.show(False)
+    assert not icon.visible and calls[-1] == '_hide'
+    icon._running = False  # its loop never ran: nothing to stop when it is collected
 
 
 def test_check_for_updates_by_hand(fake_checks, monkeypatch):
@@ -589,7 +668,7 @@ def test_retry_keeps_key_and_grant_until_settled_and_old_checks_dont_restore(fak
         app.states['claude'].resets = L.without_one(answers['resets']['claude'], 'weekly')  # what is left now
         # a check that began before the spend comes back with the old list: it doesn't bring the used one back
         app.recheck.add('claude')
-        app.handle(('result', 'claude', answers['claude'](), None, time.time(), 0.1, list(answers['resets']['claude'])))
+        app.handle(('result', 'claude', answers['claude'](), None, time.time(), 0.1, list(answers['resets']['claude']), None))
         assert [r.count for r in app.states['claude'].resets] == [1]
 
     drive(app, [(1500, first), (800, again), (800, again), (800, done)])

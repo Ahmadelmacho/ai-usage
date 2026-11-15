@@ -145,10 +145,27 @@ def test_left_rounds():
     assert L.left_pct(row(30.4, 60), NOW) == 70 and L.left_pct(row(30.6, 60), NOW) == 69
 
 
+WEEKLY = {'utilization': 30, 'resets_at': '2030-01-08T12:00:00Z'}
+SONNET = {'display_name': 'Sonnet', 'utilization': 90, 'resets_at': '2030-01-08T12:00:00Z'}
+
+
+@pytest.mark.parametrize('rate_limits, key', [
+    ({'five_hour': {'utilization': 40}, 'seven_day': WEEKLY, 'model_scoped': [SONNET]}, 'five_hour'),  # Pro, Max
+    ({'five_hour': None, 'seven_day': WEEKLY, 'model_scoped': [SONNET]}, 'seven_day'),  # Ultra: weekly only
+    ({'seven_day': WEEKLY}, 'seven_day'),
+    ({'five_hour': {'utilization': 40}}, 'five_hour'),
+    ({'model_scoped': [SONNET]}, None),  # a model's own weekly limit never takes the tray
+])
+def test_claude_tray_is_the_5_hour_limit_else_the_weekly_one(rate_limits, key):
+    row = L.tray_row('claude', L.parse_claude(claude_payload(**rate_limits)))
+    assert (row and row.key) == key
+
+
 def test_tray_rows():
     claude = [L.Row('seven_day_sonnet', 'Weekly · Sonnet', 12), L.Row('seven_day', 'Weekly', 30)]
     assert L.tray_row('claude', claude).key == 'seven_day'
     assert L.tray_row('claude', claude[:1]) is None
+    assert L.tray_row('claude', [L.Row('five_hour', 'Session', 60)] + claude).key == 'five_hour'
     codex = [L.Row('codex:secondary', 'Weekly', 60, None, 10080), L.Row('codex:primary', 'Session', 80, None, 300)]
     assert L.tray_row('codex', codex).key == 'codex:primary'
     assert L.tray_row('codex', codex[:1]).key == 'codex:secondary'
@@ -169,10 +186,77 @@ def test_tooltip_before_first_check():
     assert L.tooltip('Codex', L.ProviderState(), NOW) == 'Codex · checking…'
 
 
+def test_tooltip_when_missing():
+    st = L.ProviderState(error='no answer in 25 s', missing=L.NOT_SIGNED_IN)
+    assert L.tooltip('Claude Code', st, NOW) == 'Claude Code · not signed in'
+
+
 def test_state_round_trip():
     st = L.ProviderState([row(5, 60)], NOW, 'oops')
     back = L.ProviderState.from_json(json.loads(json.dumps(st.to_json())))
-    assert back.rows == st.rows and back.checked_at == NOW and back.error is None
+    assert back.rows == st.rows and back.checked_at == NOW and back.error is None and back.missing is None
+    gone = L.ProviderState.from_json(json.loads(json.dumps(L.ProviderState(missing=L.NOT_INSTALLED).to_json())))
+    assert gone.missing == 'Not installed'
+    with pytest.raises(TypeError):
+        L.ProviderState.from_json({'rows': [], 'missing': 'gone fishing'})
+
+
+# ---------- not installed / not signed in ----------
+# What the real CLIs answered on a clean Windows PC with no login (Claude Code 2.1.325, codex-cli 0.169.0).
+
+SIGNED_OUT_USAGE = {'session': {}, 'subscription_type': None, 'rate_limits_available': False, 'rate_limits': None}
+FAKE_CLAUDE = '''
+    import json, sys
+    account = json.loads(sys.argv[1])
+    for line in sys.stdin:
+        m = json.loads(line)
+        rid = m['request_id']
+        body = {'commands': [], 'account': account} if rid == 'init' else json.loads(sys.argv[2])
+        print(json.dumps({'type': 'control_response',
+                          'response': {'subtype': 'success', 'request_id': rid, 'response': body}}), flush=True)
+'''
+
+
+@pytest.mark.parametrize('account, usage, signed_out', [
+    ({'tokenSource': 'none', 'apiProvider': 'firstParty'}, SIGNED_OUT_USAGE, True),  # the real signed-out answer
+    ({'tokenSource': 'none', 'apiKeySource': 'ANTHROPIC_API_KEY', 'apiProvider': 'firstParty'}, SIGNED_OUT_USAGE, False),
+    ({'tokenSource': 'none', 'apiProvider': 'bedrock'}, SIGNED_OUT_USAGE, False),
+    ({'tokenSource': 'claude.ai', 'apiProvider': 'firstParty'}, SIGNED_OUT_USAGE, False),
+    ({'tokenSource': 'none', 'apiProvider': 'firstParty'}, claude_payload(seven_day=WEEKLY), False),
+])
+def test_claude_signed_out_is_unavailable_other_logins_are_not(tmp_path, monkeypatch, account, usage, signed_out):
+    script = tmp_path / 'fake_claude.py'
+    script.write_text(textwrap.dedent(FAKE_CLAUDE), encoding='utf-8')
+    s = L.Session([sys.executable, '-u', str(script), json.dumps(account), json.dumps(usage)], L.CLAUDE.hello,
+                  greet=L.CLAUDE.greet)
+    monkeypatch.setattr(L, 'CLAUDE', s)
+    try:
+        if signed_out:
+            with pytest.raises(L.Unavailable, match='^Not signed in$'):
+                L.fetch_claude()
+        elif usage is SIGNED_OUT_USAGE:  # an API key or Bedrock login: signed in, with no plan limits
+            with pytest.raises(L.ProbeError, match='no limits for this login') as e:
+                L.fetch_claude()
+            assert not isinstance(e.value, L.Unavailable)
+        else:
+            assert L.tray_row('claude', L.fetch_claude()).key == 'seven_day'
+    finally:
+        s.close()
+
+
+@pytest.mark.parametrize('answer, unavailable', [
+    ({'id': 7, 'error': {'code': -32600, 'message': 'codex account authentication required to read rate limits'}}, True),
+    ({'id': 7, 'error': {'code': -32600, 'message': 'chatgpt authentication required to read rate limits'}}, False),
+    (L.ProbeError('no answer in 25 s'), False),
+    (L.ProbeError('closed without answering'), False),
+    ({'id': 7, 'error': {'message': 'network error'}}, False),
+])
+def test_codex_signed_out_is_unavailable_failures_are_not(monkeypatch, answer, unavailable):
+    monkeypatch.setattr(L, 'CODEX', FakeCodex(answer))
+    with pytest.raises(L.ProbeError) as e:
+        L.fetch_codex()
+    assert isinstance(e.value, L.Unavailable) == unavailable
+    assert (str(e.value) == 'Not signed in') == unavailable
 
 
 # ---------- talking to a CLI (fake ones) ----------
@@ -439,9 +523,9 @@ def test_close_ends_children_a_cli_leaves_behind(tmp_path):
 def test_fetch_reports_missing_cli(monkeypatch):
     monkeypatch.setattr(L.shutil, 'which', lambda name: None)
     L.close_all()
-    with pytest.raises(L.ProbeError, match='Claude Code not found'):
+    with pytest.raises(L.Unavailable, match='Not installed'):
         L.fetch_claude()
-    with pytest.raises(L.ProbeError, match='Codex not found'):
+    with pytest.raises(L.Unavailable, match='Not installed'):
         L.fetch_codex()
 
 
@@ -495,7 +579,7 @@ def test_cli_lookup_skips_current_folder(monkeypatch, tmp_path):
     monkeypatch.setenv('PATH', str(tmp_path / 'empty'))
     monkeypatch.setenv('PATHEXT', '.EXE;.BAT;.CMD')
     monkeypatch.chdir(tmp_path)
-    with pytest.raises(L.ProbeError, match='Claude Code not found'):
+    with pytest.raises(L.Unavailable, match='Not installed'):
         L._claude_exe()
 
 

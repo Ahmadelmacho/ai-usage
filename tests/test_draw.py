@@ -10,8 +10,8 @@ NOW = 1_800_000_000.0
 
 def states(n_codex=2, n_claude=2, err=None):
     mk = lambda n, mins: [L.Row(f'r{i}', 'Weekly · Sonnet' if i else 'Session', 30 + i, NOW + 3600, mins) for i in range(n)]
-    return {'codex': L.ProviderState(mk(n_codex, 300), NOW - 60, err),
-            'claude': L.ProviderState(mk(n_claude, 10080), NOW - 60)}
+    return {'claude': L.ProviderState(mk(n_claude, 10080), NOW - 60),
+            'codex': L.ProviderState(mk(n_codex, 300), NOW - 60, err)}
 
 
 @pytest.mark.parametrize('scale', [1.0, 1.25, 1.5, 2.0])
@@ -72,7 +72,7 @@ def test_window_height_grows_with_rows_and_errors():
 
 @pytest.mark.parametrize('busy', [True, False])
 def test_empty_and_failed_states_render(busy):
-    st = {'codex': L.ProviderState([], None, 'Codex not found'), 'claude': L.ProviderState()}
+    st = {'claude': L.ProviderState(), 'codex': L.ProviderState([], None, 'no answer in 25 s')}
     img, _ = draw.render_window(st, NOW, 640, 1.0, busy)
     assert img.size[1] == draw.window_height(st)
 
@@ -174,10 +174,39 @@ def test_resets_line_and_use_links(scale, light):
         assert set(uses) == {'use:claude:weekly', 'use:claude:full', 'use:codex:codex'}
         (cx0, cy0, cx1, cy1), (wx0, wy0, wx1, wy1) = uses['use:claude:full'], uses['use:claude:weekly']
         assert wy0 == cy0 and wx1 < cx0  # one line, side by side
-        assert hits['use:codex:codex'][1] < wy0  # Codex comes first, as its cards do
+        assert hits['use:codex:codex'][1] > wy0  # Claude comes first, as its cards do
         link = tuple(int(draw.LINK[i:i + 2], 16) for i in (1, 3, 5))
         box = img.crop(uses['use:claude:weekly'])
         assert any(sum(abs(a - b) for a, b in zip(px, link)) < 60 for px in box.get_flattened_data())  # drawn in the link color
+    finally:
+        draw.use_palette(False)
+
+
+def window_case(case):
+    """'both' work, 'claude' only, 'codex' only, or 'none'; the other one is not installed / not signed in."""
+    st = with_resets()
+    for p, text in (('claude', L.NOT_SIGNED_IN), ('codex', L.NOT_INSTALLED)):
+        if case not in ('both', p):
+            st[p] = L.ProviderState(missing=text, error='old error', resets=list(st[p].resets))  # none of it shows
+    return st
+
+
+@pytest.mark.parametrize('light', [False, True])
+@pytest.mark.parametrize('case', ['both', 'claude', 'codex', 'none'])
+def test_missing_provider_is_a_small_card(case, light):
+    draw.use_palette(light)
+    try:
+        st = window_case(case)
+        img, hits = draw.render_window(st, NOW, 640, 1.0)
+        assert img.height == draw.window_height(st, NOW)
+        for p in ('claude', 'codex'):
+            shown = case in ('both', p)
+            assert any(k.startswith(f'use:{p}:') for k in hits) == shown  # no reset links on the card
+            h = draw.window_height({p: st[p]}, NOW)
+            assert (h == 64 + 32 + 60 + 22 + draw.PAD - 22) != shown  # logo, name and one small card
+        fill = {tuple(int(draw.FILL[p][i:i + 2], 16) for i in (1, 3, 5)) for p in ('claude', 'codex')}
+        has_bars = bool(fill & set(img.convert('RGB').get_flattened_data()))
+        assert has_bars == (case != 'none')
     finally:
         draw.use_palette(False)
 
