@@ -1,119 +1,119 @@
+<div align="center">
+
 # AI Usage
 
-A Windows tray app that shows how much of your Claude Code and Codex plan limits you have left, as two numbers next to the clock.
+**Live Claude Code, Codex & Antigravity plan limits right next to your Windows clock.**
 
-<img src="docs/screenshots/dark.png" width="680" alt="The Usage limits window in dark mode: Claude's and Codex's limits as bars, with a hover card open on Codex's weekly bar">
+[![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=flat-square&logo=windows&logoColor=white)](#install)
+[![Latest Release](https://img.shields.io/github/v/release/Ahmadelmacho/ai-usage?style=flat-square&color=d97757)](https://github.com/Ahmadelmacho/ai-usage/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-555?style=flat-square)](LICENSE)
 
-The window in dark mode, with the card that opens when you hover a bar.
+<br>
 
-Not made by or affiliated with Anthropic, OpenAI or Google.
-Claude, Codex and Antigravity logos are trademarks of Anthropic, OpenAI and Google.
-Claude and Codex logo images come from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT, see `usage_tray/logos/LICENSE`).
+<img src="docs/screenshots/tray.png" width="190" alt="Dark taskbar with 94 in orange and 100 in white next to the clock">
 
-## Install or update
+<br><br>
 
-Paste this into PowerShell. You don't need admin rights or Python.
+<img src="docs/screenshots/dark.png" width="660" alt="Usage limits window in dark mode with bars and a frosted-glass hover card">
+
+</div>
+
+## Install
+
+Paste into PowerShell — no admin rights or Python required:
 
 ```powershell
 irm https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/main/get.ps1 | iex
 ```
 
-Run the same command to update. It downloads `AIUsage.zip` from the latest release, checks its SHA-256 against the one GitHub lists, and swaps in the new app. If the update fails, the old app comes back.
+Run the same command anytime to update, or click **Update to vX.Y.Z** right inside the app when a new release drops. Every download is SHA-256 verified against GitHub, with automatic rollback if an update fails.
 
-The app looks for a new release a minute after it starts and every 6 hours after that. When one is out, the tray menu and the window show **Update to vX.Y.Z**, and one click installs it. To look right away, use **Check for updates** in the tray menu or the window.
+**Needs:** Windows 10 or 11, plus a signed-in **Claude Code**, **Codex**, or **Antigravity** subscription (API-key logins don't have plan limits).
 
-## What you need
+---
 
-- Windows 10 or 11.
-- Claude Code, Codex or both, signed in with a subscription (Claude Pro/Max or a ChatGPT plan). An API-key login has no plan limits, so the app shows "no limits for this login".
+## Highlights
 
-## What it shows
+- **Taskbar numbers at a glance** — **Orange** for Claude, **white** for Codex, **purple** for Antigravity (5-hour % left, or weekly when a plan has no 5-hour window). Turns **amber** at 25% and **red** at 10%.
+- **Zero tokens spent** — Reads limits directly from your local logins. No prompts, no model calls, updates every 5 seconds.
+- **Hover cards & pace tracking** — Hover any bar for reset countdown, even-pace marker, plan, and blurred email (click to reveal). Supports **Dark**, **Light**, and **Match Windows** themes.
+- **One-click free resets** — Shows banked Claude and Codex free resets on each bar and lets you redeem them (with confirmation).
+- **Zero clutter for what you don't use** — Missing CLIs get no tray number, and **Antigravity stays completely hidden** (no tray icon, no window section, no Settings row) unless you have it.
+- **Optional multi-account hub** — Connect a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) hub to see side-by-side bars per account and the pooled average.
 
-- Orange number: Claude's 5-hour % left, or the weekly one if your plan has no 5-hour limit. White number: Codex's 5-hour % left, or the weekly one if your plan has no 5-hour limit. Purple number (only if you have Antigravity): Antigravity's Gemini 5-hour % left. All turn amber at 25% and red at 10%.
-- If Claude Code or Codex is not installed or not signed in, it gets no number. The window shows a small "Not installed" or "Not signed in" card for it, and the number comes back by itself within 5 minutes of a sign-in (or at once on Refresh). If you don't use Antigravity, nothing shows for it anywhere — no tray number, no window section and no Settings row. If no provider works, the Claude number stays as "–" so you can still open the app.
-- Hover a number for reset times. Click it to open the window. Right-click for Check for updates, Refresh, Open and Close.
-- In the window, hover a bar for a card with your email, plan, this PC's name, what's left, when it resets and how you compare to an even pace. The email stays blurred until you click it. Settings has Dark, Light and Match Windows.
-- It checks every 5 seconds. When a check fails, it keeps showing the last good numbers and tries again a little later.
-- Free resets: when Claude or Codex gives you free limit resets, each bar shows how many you have, and the hover card shows each kind and when it expires. Each kind has a **Use** button (**Use reset** for Codex). It asks "Use a … reset?" first, because a used reset can't be given back.
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/light.png" width="400" alt="Usage limits window in light mode"><br>
+      <sub><b>Light mode</b> (or Match Windows)</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/not-installed.png" width="400" alt="Missing provider shown as a small card"><br>
+      <sub><b>Clean fallback</b> when a CLI isn't installed</sub>
+    </td>
+  </tr>
+</table>
 
-## Hub accounts (optional)
+---
 
-If you run [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) with more than one Claude or Codex account, the app can show all of them. If you don't, skip this part: the app works as before.
+## Multi-account hub (optional)
 
-1. Open Settings (the gear in the window, or **Settings…** in the tray menu).
-2. Under **Hub**, type the hub address, such as `http://localhost:8317`.
-3. Paste the hub's management key and click **Save**.
+Running [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) with multiple Claude, Codex, or Antigravity accounts?
 
-- Each limit gets one bar for each account, side by side. Hover a bar for that account's card.
-- The big number and the tray number are the average left across the accounts. The tray uses a limit that every account has.
-- The app asks the hub every 5 minutes, and at once on Refresh. When one account can't be read, the window says so. That account keeps its last numbers until its reset time.
-- A provider with no account on the hub keeps showing the login on this PC.
-- Free resets don't show for hub accounts.
-- **Remove** takes the hub out again.
+1. Open **Settings** (gear icon in the window, or right-click a tray number → **Settings…**).
+2. Under **Hub**, enter your hub URL (e.g. `http://localhost:8317`) and management key.
+3. Click **Save**.
 
-## What it looks like
+Each limit shows one bar per account side by side, with the pooled average as the big number and tray number. Providers with no hub account fall back to your local PC login automatically.
 
-<img src="docs/screenshots/tray.png" width="190" alt="A dark taskbar with 94 in orange and 100 in white next to the clock">
+---
 
-The two tray numbers: Claude in orange, Codex in white.
+<details>
+<summary><b>Privacy &amp; what it reads</b></summary>
 
-<img src="docs/screenshots/light.png" width="480" alt="The Usage limits window in light mode with Claude's three limits and Codex's two">
+- **Zero prompts / zero token spend.** Email and plan stay in memory only — never saved, logged, or sent anywhere.
+- **Claude free resets:** reads `claudeAiOauth.accessToken` from `~/.claude/.credentials.json` (or `CLAUDE_CONFIG_DIR`) only for the two Anthropic reset calls, over HTTPS with Windows certificate verification and no redirects. Never saved, logged, or refreshed.
+- **Local state:** reads account ID, org ID, and cached utilization from `~/.claude.json`, file mtime only from `~/.codex/auth.json`, and (if running) the local Antigravity daemon descriptor in `~/.gemini/antigravity/daemon`.
+- **Hub key:** stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\AIUsage\settings.json` (locked to your Windows login) and sent only to the hub URL you configure. Use `https://` or a private/local network.
+- **Logs & cache:** kept locally in `%LOCALAPPDATA%\AIUsage`. Review `app.log` before sharing it, as it can contain CLI error messages.
 
-The window in light mode.
+</details>
 
-<img src="docs/screenshots/not-installed.png" width="480" alt="The Usage limits window with a small Not installed card where Codex's limits would be">
+<details>
+<summary><b>How it works under the hood</b></summary>
 
-When Codex is not installed, it gets a small card and no tray number.
+Uses the same local probing approach as [T3 Code](https://github.com/pingdotgg/t3code) (MIT):
 
-The pictures are drawn from made-up numbers with `python docs/screenshots/make.py`.
+- **Claude Code:** persistent `claude -p --input-format stream-json` session with `get_usage` control requests (plugins & auto-updates disabled; restarted every 30 min or on login switch). Free resets use `GET /api/oauth/usage?cedar_ember=1` and `POST /api/organizations/<org>/reset_rate_limits`.
+- **Codex:** persistent `codex app-server` session calling `account/rateLimits/read`, `account/read`, and `account/rateLimitResetCredit/consume`.
+- **Antigravity (optional):** queries a running local Antigravity daemon (`RetrieveUserQuotaSummary` & `GetUserStatus` over loopback) or your CLIProxyAPI hub (`v1internal:retrieveUserQuotaSummary` & `v1internal:loadCodeAssist`).
+- **Hub:** lists accounts via `GET <hub>/v0/management/auth-files` and fetches usage through `POST <hub>/v0/management/api-call` every 5 minutes (or immediately on Refresh).
 
-## What it reads
+</details>
 
-- For free resets only, it reads your Claude login key: the `claudeAiOauth.accessToken` value in `~/.claude/.credentials.json` (or in your `CLAUDE_CONFIG_DIR`). It reads the file only when it makes one of the two reset calls below. It sends the key only to `https://api.anthropic.com`, with Windows' certificate check on. It never saves, logs or refreshes the key, and never writes the file. If the key is missing or expired, the app shows no Claude resets.
-- For `~/.codex/auth.json` it looks only at the time the file changed, to notice a new login.
-- From `~/.claude.json` it reads three values: your account id, your organization id (for a Claude reset) and the usage numbers Claude saved.
-- Your email and plan come from answers the two programs already give (see below). The app shows them only in the window. It never saves, logs or sends them.
-- With a hub: the app saves the hub address and the management key in `%LOCALAPPDATA%\AIUsage\settings.json`. Windows locks the key to your Windows login (DPAPI), so the file never holds it as plain text. The app sends the key only to the hub address you typed. It never sees the accounts' own logins: the hub puts them into each usage call. Use an `https` address, or a hub on this PC or your private network, because `http` sends the key unprotected.
-- It sends no prompts, so it spends no tokens.
-- It keeps the last numbers and a log in `%LOCALAPPDATA%\AIUsage`. The log can hold error text from the CLIs, so read it before you share it.
+<details>
+<summary><b>Build from source &amp; uninstall</b></summary>
 
-## How it works
-
-It asks your own signed-in `claude` and `codex` programs, the same way [T3 Code](https://github.com/pingdotgg/t3code) (MIT) does:
-
-- Claude: `claude -p --input-format stream-json`, then the control request `get_usage`. Anthropic doesn't document this request, so a Claude Code update can break it. The email and plan come from Claude's `initialize` answer.
-- Codex: `codex app-server`, then the documented methods `account/rateLimits/read` and `account/read` (for the email).
-- Claude free resets: `GET https://api.anthropic.com/api/oauth/usage?cedar_ember=1`, at most every 5 minutes. **Use** sends `POST /api/organizations/<your org>/reset_rate_limits`. Anthropic doesn't document these calls either.
-- Codex free resets come in the `account/rateLimits/read` answer. **Use reset** sends `account/rateLimitResetCredit/consume`.
-- Antigravity (optional): if Antigravity is running on this PC (its local daemon in `~/.gemini/antigravity/daemon`) or added to a CLIProxyAPI hub, the app reads its 5-hour and weekly quotas for Gemini and Claude & GPT models, plus your email and plan. If you don't have Antigravity, nothing is shown.
-- Hub: `GET <hub>/v0/management/auth-files` lists the accounts. For each one, `POST <hub>/v0/management/api-call` has the hub ask `https://api.anthropic.com/api/oauth/usage`, `https://chatgpt.com/backend-api/wham/usage`, or Google's `v1internal:retrieveUserQuotaSummary` / `v1internal:loadCodeAssist` with that account's login.
-
-Both programs stay running between checks, with plugins and auto-updates off. The app restarts them every 30 minutes, after a failed check, and when you switch accounts. When the app quits, they quit too.
-
-Claude Code is often rate-limited when it fetches usage, and then answers with numbers it saved earlier. When those are more than 2 minutes old, the app says "numbers from 3:00 PM" instead of "checked".
-
-## Build from source
-
-Needs Python 3.13.
+**Build (Python 3.13 on Windows):**
 
 ```powershell
 py -3.13 -m venv .venv
 .\.venv\Scripts\pip install --require-hashes -r requirements.lock
-.\build.ps1      # makes dist\AIUsage\AIUsage.exe (stops a running copy first)
-.\install.ps1    # adds the shortcuts and starts it
-.\.venv\Scripts\python -m pytest -q    # set $env:LIVE=1 to also test your real, signed-in CLIs
+.\build.ps1      # builds dist\AIUsage\AIUsage.exe
+.\install.ps1    # adds shortcuts and starts it
+.\.venv\Scripts\python -m pytest -q   # set $env:LIVE=1 to also test real signed-in CLIs
 ```
 
-`requirements.lock` pins every package by hash. After you change `requirements.txt`, remake it on Windows with Python 3.13: `pip-compile --generate-hashes --allow-unsafe --strip-extras --no-emit-index-url --output-file=requirements.lock requirements.txt`.
+To release, update `__version__` in `usage_tray/__init__.py`, commit, and push tag `vX.Y.Z` — GitHub Actions tests, builds, and publishes `AIUsage.zip`.
 
-To release, set `__version__` in `usage_tray/__init__.py`, commit, and push a tag such as `v1.0.1`. GitHub Actions tests, builds and publishes it.
+**Uninstall:**
 
-## Uninstall
-
-1. Right-click a tray number and choose Close.
-2. Delete `AI Usage.lnk` from the Start menu (`shell:programs`) and from `shell:startup`.
+1. Right-click a tray number → **Close**.
+2. Delete `AI Usage.lnk` from Start Menu (`shell:programs`) and Startup (`shell:startup`).
 3. Delete `%LOCALAPPDATA%\Programs\AIUsage` and `%LOCALAPPDATA%\AIUsage`.
 
-## License
+</details>
 
-MIT. See `LICENSE`.
+---
+
+<sub>MIT License ([LICENSE](LICENSE)) · Not affiliated with Anthropic, OpenAI, or Google · Claude and Codex icons via [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT, see [usage_tray/logos/LICENSE](usage_tray/logos/LICENSE)) · Screenshots generated from synthetic data via `python docs/screenshots/make.py`</sub>
