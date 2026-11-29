@@ -15,8 +15,12 @@ def no_real_reset_spend():
     real_open, real_send = L._urlopen, L.Session._send
 
     def guarded_open(req, timeout):
-        if req.get_method() != 'GET' or 'reset_rate_limits' in req.full_url:
-            hits.append(req.full_url.split('?')[0])
+        url = req.full_url
+        agy_read = (url.startswith('http://127.0.0.1:')
+                    and url.endswith(('/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary',
+                                      '/exa.language_server_pb.LanguageServerService/GetUserStatus')))
+        if (req.get_method() != 'GET' and not agy_read) or 'reset_rate_limits' in url:
+            hits.append(url.split('?')[0])
             raise RuntimeError('blocked: a test tried to spend a real Claude reset')
         return real_open(req, timeout)
 

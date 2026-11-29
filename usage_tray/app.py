@@ -34,7 +34,7 @@ CARD_OPEN_MS = 300  # T3 (Base UI): the mouse rests this long on a bar before it
 CARD_CLOSE_MS = 150  # time to cross from a bar to its card before the card closes
 HOST = os.environ.get('COMPUTERNAME') or socket.gethostname()  # the hover card's "Signed in", as T3 names this PC
 HEALTH_SECS = 600  # a health line in app.log 1 min after start, then every 10 min, and on Close
-NAMES = {'claude': 'Claude Code', 'codex': 'Codex'}
+NAMES = {'claude': 'Claude Code', 'codex': 'Codex', 'antigravity': 'Antigravity'}
 DATA = L._work_dir()  # %LOCALAPPDATA%\AIUsage, made here at import
 CACHE = os.path.join(DATA, 'last.json')
 SETTINGS = os.path.join(DATA, 'settings.json')
@@ -172,7 +172,8 @@ def work_area(hwnd=None):
 class App:
     def __init__(self, start_hidden):
         self.q = queue.Queue()
-        self.states = {'claude': L.ProviderState(), 'codex': L.ProviderState()}  # window order: Claude on top
+        self.states = {'claude': L.ProviderState(), 'codex': L.ProviderState(),
+                       'antigravity': L.ProviderState()}  # window order: Claude on top, Antigravity only when present
         self.load_cache()
         self.sched = {p: {'busy': False, 'last': 0.0, 'fails': 0} for p in self.states}  # per provider
         self.counts = {p: self.new_counts() for p in self.states}  # checks since the last health line
@@ -248,7 +249,7 @@ class App:
         n = tray_size()
         self.icons = {p: TrayIcon(uid, f'ai-usage-{p}', draw.render_tray('–', 'none', p, n, self.prefs[p]), NAMES[p],
                                  menu)
-                      for uid, p in ((1, 'claude'), (2, 'codex'))}
+                      for uid, p in ((1, 'claude'), (2, 'codex'), (3, 'antigravity'))}
         self.icon_threads = [threading.Thread(target=ic.run, daemon=True) for ic in self.icons.values()]
 
     # ---------- cache ----------
@@ -266,8 +267,9 @@ class App:
                 pass
 
     def save_cache(self):
-        data = json.dumps({p: s.to_json() for p, s in self.states.items()})
-        rows = json.dumps({p: {k: v for k, v in s.to_json().items() if k != 'checked_at'} for p, s in self.states.items()})
+        shown = {p: s.to_json() for p, s in self.states.items() if L.shown(p, s)}
+        data = json.dumps(shown)
+        rows = json.dumps({p: {k: v for k, v in d.items() if k != 'checked_at'} for p, d in shown.items()})
         if rows == self.saved and time.time() - self.saved_at < 300:
             return  # numbers unchanged: write at most every 5 minutes
         tmp = CACHE + '.tmp'
@@ -298,13 +300,19 @@ class App:
         try:
             accounts, sent_at, err = L.hub_accounts(*hub, p, force) if hub else ([], None, None)
             if accounts:
-                (L.CLAUDE if p == 'claude' else L.CODEX).close()
+                if p == 'claude':
+                    L.CLAUDE.close()
+                elif p == 'codex':
+                    L.CODEX.close()
                 rows, resets, who = L.pool(accounts, time.time()), [], None
             elif p == 'claude':
                 # Claude may answer with numbers Anthropic sent a while ago: keep their real time (None = unknown)
                 rows, sent_at = L.fetch_claude_dated()
                 resets = self._claude_resets(force)
                 who = L.claude_who(L.CLAUDE.greeting())
+            elif p == 'antigravity':
+                rows, who = L.fetch_antigravity()
+                resets, sent_at = [], time.time()
             else:
                 rows, resets, who = fetch_codex()
                 sent_at = time.time()
@@ -424,6 +432,7 @@ class App:
             _, p, rows, err, ts, secs, resets, missing, who, *more = msg
             accounts, source = more or ([], self.hub)
             st, s, c = self.states[p], self.sched[p], self.counts[p]
+            was_shown = L.shown(p, st)
             if source != self.hub:
                 s['busy'] = False
                 self.refresh(manual=self.manual, only=[p])
@@ -451,6 +460,8 @@ class App:
             if p in self.recheck:  # this check began before a spend: ask again for what is left now
                 self.recheck.discard(p)
                 self.refresh(manual=True, only=[p], force=False)
+            if p in L.OPTIONAL and L.shown(p, st) != was_shown and self.settings_open():
+                self.root.after_idle(self.fill_settings)
             self.save_cache()
             self.update_ui()
 
@@ -494,16 +505,20 @@ class App:
         now = time.time()
         up = int(now - self.started_at)
         parts = [f'up {up // 3600}h{up % 3600 // 60:02d}m']
-        for p, session in (('claude', L.CLAUDE), ('codex', L.CODEX)):
+        for p, session in (('claude', L.CLAUDE), ('codex', L.CODEX), ('antigravity', None)):
+            if p in L.OPTIONAL and not L.shown(p, self.states[p]):
+                self.counts[p] = self.new_counts()
+                continue
             c = self.counts[p]
             n = c['ok'] + c['failed']
             at = self.states[p].checked_at
             line = (f"{p}: last {int(now - self.counted_since) // 60} min {c['ok']} ok, {c['failed']} failed"
                     + (f", avg {c['secs'] / n:.2f} s, slowest {c['slowest']:.2f} s" if n else '')
                     + (f", numbers {int(now - at) // 60} min old" if at else ''))
-            u = session.usage()
-            line += (f"; copies started {u['starts']}, processes started {u['procs']}, running {u['running']},"
-                     f" CPU {u['cpu']:.1f} s, {u['mb']:.0f} MB")
+            if session is not None:
+                u = session.usage()
+                line += (f"; copies started {u['starts']}, processes started {u['procs']}, running {u['running']},"
+                         f" CPU {u['cpu']:.1f} s, {u['mb']:.0f} MB")
             parts.append(line)
             self.counts[p] = self.new_counts()
         me, handles = kernel32.GetCurrentProcess(), wintypes.DWORD()
@@ -521,12 +536,11 @@ class App:
     def update_ui(self):
         now = self.last_ui = time.time()
         n = tray_size()
-        gone = {p for p, st in self.states.items() if st.missing}
+        gone = {p for p, st in self.states.items() if st.missing or not L.shown(p, st)}
         for st in self.states.values():
             if st.accounts:
                 st.rows = L.pool(st.accounts, now)
         for p, ic in self.icons.items():
-            ic.show(p not in gone or (p == 'claude' and gone == set(self.icons)))  # one stays, so the app can be opened
             st = self.states[p]
             row = L.tray_row(p, st.rows, st.accounts)
             left = L.left_pct(row, now) if row else None
@@ -535,6 +549,7 @@ class App:
                 ic.icon = draw.render_tray(*look[:2], p, n, look[3])
                 self.shown[p] = look  # only once shown, so a failed update is retried
             ic.title = L.tooltip(NAMES[p], st, now)
+            ic.show(p not in gone or (p == 'claude' and gone == set(self.icons)))  # one stays, so the app can be opened
         if self.root.state() in ('normal', 'zoomed'):
             self.render()
 
@@ -1062,27 +1077,30 @@ class App:
             r.grid(row=1 + i, column=0, columnspan=4, sticky='w', pady=1)
             self.hoverable(r, f'tk:radio:{key}', bg, hot)
         label('Tray number colors', 4, head, pady=(14, 4))
-        for i, p in enumerate(('claude', 'codex')):
-            row = 5 + i
+        row = 5
+        for p in self.states:
+            if not L.shown(p, self.states[p]):
+                continue
             tk.Label(top, text=NAMES[p], bg=bg, fg=fg, font=body).grid(row=row, column=0, sticky='w', padx=(0, 14))
             tk.Frame(top, bg=self.prefs[p], width=22, height=22, highlightthickness=1,
                      highlightbackground=edge).grid(row=row, column=1, padx=(0, 4))
             button('Change…', lambda p=p: self.pick_color(p), row, 2)
             button('Reset', lambda p=p: self.set_pref(p, S.DEFAULTS[p]), row, 3)
-        label('Hub (optional)', 7, head, pady=(14, 0))
+            row += 1
+        label('Hub (optional)', row, head, pady=(14, 0))
         tk.Label(top, text='Show every account of a CLIProxyAPI hub.', bg=bg, fg=draw.MUTED,
-                 font=body).grid(row=8, column=0, columnspan=4, sticky='w', pady=(0, 4))
+                 font=body).grid(row=row + 1, column=0, columnspan=4, sticky='w', pady=(0, 4))
         self._hub_url = tk.StringVar(top, self._hub_url.get() if self._hub_url else self.prefs['hub_url'])
         self._hub_key = tk.StringVar(top, self._hub_key.get() if self._hub_key else '')
         for i, (text, var, show) in enumerate((('Address', self._hub_url, ''), ('Management key', self._hub_key, '•'))):
-            tk.Label(top, text=text, bg=bg, fg=fg, font=body).grid(row=9 + i, column=0, sticky='w', padx=(0, 14))
+            tk.Label(top, text=text, bg=bg, fg=fg, font=body).grid(row=row + 2 + i, column=0, sticky='w', padx=(0, 14))
             tk.Entry(top, textvariable=var, show=show, width=30, bg=control, fg=fg, insertbackground=fg, relief='flat',
                      highlightthickness=1, highlightbackground=edge, highlightcolor=fg,
-                     font=body).grid(row=9 + i, column=1, columnspan=3, sticky='we', pady=3, ipady=2)
-        button('Save', self.save_hub, 11, 2)
-        button('Remove', lambda: self.save_hub(remove=True), 11, 3)
+                     font=body).grid(row=row + 2 + i, column=1, columnspan=3, sticky='we', pady=3, ipady=2)
+        button('Save', self.save_hub, row + 4, 2)
+        button('Remove', lambda: self.save_hub(remove=True), row + 4, 3)
         tk.Label(top, text=self.hub_note or ('Key saved. Leave the key box empty to keep it.' if self.hub else ''),
-                 bg=bg, fg=draw.MUTED, font=body, wraplength=340, justify='left').grid(row=12, column=0, columnspan=4,
+                 bg=bg, fg=draw.MUTED, font=body, wraplength=340, justify='left').grid(row=row + 5, column=0, columnspan=4,
                                                                                     sticky='w')
         top.update_idletasks()
         self.title_bar(user32.GetParent(top.winfo_id()))

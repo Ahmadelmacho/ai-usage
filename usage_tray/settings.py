@@ -7,7 +7,7 @@ import re
 import winreg
 from ctypes import wintypes
 
-from . import draw
+from . import draw, limits as L
 
 THEMES = {'dark': 'Dark', 'light': 'Light', 'system': 'Match Windows'}
 DEFAULTS = {'theme': 'dark', **draw.TRAY_TEXT, 'hub_url': '', 'hub_key': ''}
@@ -61,7 +61,7 @@ def load(path):
     out = dict(DEFAULTS)
     if isinstance(data.get('theme'), str) and data['theme'] in THEMES:
         out['theme'] = data['theme']
-    for p in ('claude', 'codex'):
+    for p in draw.TRAY_TEXT:
         v = data.get(p)
         if isinstance(v, str) and _COLOR.fullmatch(v):
             out[p] = v.lower()
@@ -73,7 +73,7 @@ def load(path):
 def save(path, data):
     tmp = path + '.tmp'
     with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump({k: v for k, v in data.items() if v != ''}, f, indent=1)
+        json.dump({k: v for k, v in data.items() if v != '' and not (k in L.OPTIONAL and v == DEFAULTS.get(k))}, f, indent=1)
     os.replace(tmp, path)
 
 

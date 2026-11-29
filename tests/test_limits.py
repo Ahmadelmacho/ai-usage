@@ -964,3 +964,91 @@ def test_claude_greeting_gives_email_and_plan(tmp_path, monkeypatch):
 def test_who_is_never_saved():
     st = L.ProviderState([row(5, 60)], NOW, account={'email': 'you@example.com', 'plan': 'Claude Max Subscription'})
     assert 'account' not in st.to_json() and 'you@example.com' not in repr(st)
+
+
+# ---------- Antigravity ----------
+
+AGY_GROUPS = {
+    'groups': [
+        {'displayName': 'Claude and GPT models', 'buckets': [
+            {'bucketId': '3p-weekly', 'displayName': 'Weekly Limit Remaining', 'window': 'weekly',
+             'remainingFraction': 0.99, 'resetTime': '2030-01-08T12:00:00Z'},
+            {'bucketId': '3p-5h', 'displayName': 'Five Hour Limit Remaining', 'window': '5h',
+             'remainingFraction': 0.8, 'resetTime': '2030-01-01T20:00:00Z'},
+        ]},
+        {'displayName': 'Gemini Models', 'buckets': [
+            {'bucketId': 'gemini-weekly', 'displayName': 'Weekly Limit Remaining', 'window': 'weekly',
+             'remainingFraction': 0.9, 'resetTime': '2030-01-08T12:00:00Z'},
+            {'bucketId': 'gemini-5h', 'displayName': 'Five Hour Limit Remaining', 'window': '5h',
+             'remainingFraction': 0.75, 'resetTime': '2030-01-01T20:00:00Z'},
+        ]},
+    ]
+}
+
+
+def test_parse_antigravity_orders_session_first_and_gemini_first():
+    rows = L.parse_antigravity(AGY_GROUPS)
+    assert [(r.key, r.label, round(r.used, 1), r.window_mins) for r in rows] == [
+        ('gemini-5h', 'Session · Gemini', 25.0, 300),
+        ('3p-5h', 'Session · Claude & GPT', 20.0, 300),
+        ('gemini-weekly', 'Weekly · Gemini', 10.0, 10080),
+        ('3p-weekly', 'Weekly · Claude & GPT', 1.0, 10080),
+    ]
+    assert L.parse_antigravity({'response': AGY_GROUPS}) == rows
+    assert L.tray_row('antigravity', rows).key == 'gemini-5h'
+    assert L.tray_row('antigravity', rows[1:]).key == '3p-5h'
+    assert L.tray_row('antigravity', rows[2:]).key == 'gemini-weekly'
+
+
+@pytest.mark.parametrize('payload', [None, {}, {'groups': []}, {'response': {'groups': [{'buckets': []}]}}])
+def test_parse_antigravity_empty_is_an_error(payload):
+    with pytest.raises(L.ProbeError):
+        L.parse_antigravity(payload)
+
+
+@pytest.mark.parametrize('tid, name, want', [
+    ('free-tier', 'Antigravity', 'Antigravity Free'),
+    ('g1-pro-tier', 'Google AI Pro', 'Google AI Pro'),
+    ('g1-ultra-tier', 'Google AI Ultra', 'Google AI Ultra'),
+    ('g1-ultra-lite-tier', 'Google AI Ultra', 'Google AI Ultra Lite'),
+    ('custom-tier', 'Custom Plan', 'Custom Plan'),
+    (None, None, None),
+])
+def test_antigravity_plan_names(tid, name, want):
+    assert L.antigravity_plan(tid, name) == want
+
+
+def test_optional_provider_shown_rules():
+    assert L.shown('claude', L.ProviderState()) is True
+    assert L.shown('codex', L.ProviderState(missing=L.NOT_INSTALLED)) is True
+    assert L.shown('antigravity', L.ProviderState()) is False
+    assert L.shown('antigravity', L.ProviderState(missing=L.NOT_INSTALLED)) is False
+    assert L.shown('antigravity', L.ProviderState([row(5, 60)], NOW)) is True
+    assert L.shown('antigravity', L.ProviderState([], None, 'Google answered 429 through the hub')) is True
+
+
+def test_fetch_antigravity_local_daemon_and_csrf_never_leaks(tmp_path, monkeypatch):
+    monkeypatch.setenv('ANTIGRAVITY_DAEMON_DIR', str(tmp_path))
+    with pytest.raises(L.Unavailable, match='Not installed'):
+        L.fetch_antigravity()
+    secret = 'csrf-secret-must-not-leak'
+    (tmp_path / 'hub_1.json').write_text(json.dumps({'pid': 999999, 'httpPort': 50001, 'csrfToken': secret}))
+    monkeypatch.setattr(L, '_pid_alive', lambda pid: pid == 12345)
+    with pytest.raises(L.Unavailable, match='Not installed'):  # dead pid ignored
+        L.fetch_antigravity()
+    (tmp_path / 'hub_2.json').write_text(json.dumps({'pid': 12345, 'httpPort': 50002, 'csrfToken': secret}))
+    http = use_http(monkeypatch,
+                    (200, {'response': AGY_GROUPS}),
+                    (200, {'userStatus': {'email': 'you@example.com',
+                                          'userTier': {'id': 'g1-ultra-lite-tier', 'name': 'Google AI Ultra'}}}))
+    rows, who = L.fetch_antigravity()
+    assert len(rows) == 4 and who == {'email': 'you@example.com', 'plan': 'Google AI Ultra Lite'}
+    assert http.seen[0][1] == 'http://127.0.0.1:50002/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary'
+    assert http.seen[0][2]['X-codeium-csrf-token'] == secret
+    use_http(monkeypatch, (401, None))
+    with pytest.raises(L.Unavailable, match='Not signed in'):
+        L.fetch_antigravity()
+    use_http(monkeypatch, (500, None))
+    with pytest.raises(L.ProbeError) as e:
+        L.fetch_antigravity()
+    assert secret not in str(e.value) and '500' in str(e.value)

@@ -35,6 +35,7 @@ def fake_checks(monkeypatch, tmp_path):
     forced = answers['forced'] = []  # each Claude resets read: was it forced?
     monkeypatch.setattr(A, 'fetch_codex', lambda: (fetch_codex(), list(resets['codex']), dict(WHO)))
     monkeypatch.setattr(L, 'claude_resets', lambda force=False: forced.append(force) or list(resets['claude']))
+    monkeypatch.setattr(L, 'fetch_antigravity', lambda: (_ for _ in ()).throw(L.Unavailable(L.NOT_INSTALLED)))
     monkeypatch.setattr(L, 'close_all', lambda: None)
     monkeypatch.setattr(L, 'fetch_claude_dated', lambda: (L.fetch_claude(), time.time()))  # not ~/.claude.json
     monkeypatch.setattr(A, 'CACHE', str(tmp_path / 'last.json'))
@@ -78,12 +79,14 @@ def test_full_cycle(fake_checks, monkeypatch):
         assert app.icons['claude'].title.startswith('Claude Code · checked ')
         assert 'Weekly  70% left · 4d 23h' in app.icons['claude'].title
         assert 'Session  20% left · 59m' in app.icons['codex'].title
-        assert all(ic.visible for ic in app.icons.values())
+        assert app.icons['claude'].visible and app.icons['codex'].visible and not app.icons['antigravity'].visible
         saved = json.loads((tmp / 'last.json').read_text())
+        assert 'antigravity' not in saved
         assert [r['used'] for r in saved['codex']['rows']] == [80, 60]
         assert app.root.state() == 'withdrawn'  # started hidden
         line = app.log_health()
         assert 'claude: last 0 min 1 ok, 0 failed, avg 0.2' in line and 'codex: last 0 min 1 ok' in line
+        assert 'antigravity:' not in line
         assert ' MB, ' in line.split('app: ')[1] and 'GDI' in line
         assert app.counts['claude'] == A.App.new_counts()  # counted afresh for the next line
 
@@ -170,7 +173,7 @@ def test_missing_provider_hides_its_icon_and_comes_back(fake_checks, monkeypatch
         return fetch
     answers['codex'] = missing(L.NOT_INSTALLED)
     app = A.App(start_hidden=True)
-    assert app.states['codex'].rows == old.rows and list(app.states) == ['claude', 'codex']  # Claude on top
+    assert app.states['codex'].rows == old.rows and list(app.states) == ['claude', 'codex', 'antigravity']  # Claude on top
 
     def first_check():
         st = app.states['codex']
@@ -901,3 +904,58 @@ def test_hover_card_moves_between_bars_and_shows_at_once_without_motion(fake_che
         assert 'email' not in app.card_hits  # the fake Claude says nothing about the account: no email line
 
     drive(app, [(1500, shown), (500, open_one)])
+
+
+def test_antigravity_shows_when_present_and_nothing_when_absent(fake_checks, monkeypatch):
+    _, _, tmp = fake_checks
+    agy = {'rows': None}
+
+    def fetch_agy():
+        if agy['rows'] is None:
+            raise L.Unavailable(L.NOT_INSTALLED)
+        return list(agy['rows']), {'email': 'agy@example.com', 'plan': 'Google AI Ultra Lite'}
+
+    monkeypatch.setattr(L, 'fetch_antigravity', fetch_agy)
+    app = A.App(start_hidden=True)
+    seen = {}
+
+    def label_texts(win):
+        return [w.cget('text') for w in win.winfo_children() if isinstance(w, A.tk.Label)]
+
+    def absent():
+        assert not app.icons['antigravity'].visible
+        assert app.icons['claude'].visible and app.icons['codex'].visible
+        assert 'antigravity' not in json.loads((tmp / 'last.json').read_text())
+        app.q.put('open')
+
+    def window_without_agy():
+        seen['h_without'] = A.draw.window_height(app.states, time.time())
+        assert not any(k.startswith('bar:antigravity:') for k in app.hits)
+        app.open_settings()
+        assert 'Antigravity' not in label_texts(app.settings_win)
+        agy['rows'] = [
+            L.Row('gemini-5h', 'Session · Gemini', 15, NOW + 3600, 300),
+            L.Row('gemini-weekly', 'Weekly · Gemini', 5, NOW + 86400 * 5, 10080),
+        ]
+        app.q.put('refresh')
+
+    def window_with_agy():
+        assert app.icons['antigravity'].visible and app.shown['antigravity'][:2] == ('85', 'ok')
+        assert 'bar:antigravity:gemini-5h' in app.hits
+        assert A.draw.window_height(app.states, time.time()) > seen['h_without']
+        assert 'antigravity' in json.loads((tmp / 'last.json').read_text())
+        assert 'Antigravity' in label_texts(app.settings_win)
+        assert 'antigravity:' in app.log_health()
+        app.open_card('bar:antigravity:gemini-5h')
+        assert 'email' in app.card_hits
+        app.close_card(at_once=True)
+        agy['rows'] = None
+        app.q.put('refresh')
+
+    def gone_again():
+        assert not app.icons['antigravity'].visible
+        assert not any(k.startswith('bar:antigravity:') for k in app.hits)
+        assert 'antigravity' not in json.loads((tmp / 'last.json').read_text())
+        assert 'Antigravity' not in label_texts(app.settings_win)
+
+    drive(app, [(1500, absent), (500, window_without_agy), (1000, window_with_agy), (1000, gone_again)])

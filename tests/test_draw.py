@@ -101,7 +101,8 @@ def test_tray_icon_is_square_and_ink_is_centered(n, text, lvl):
 def test_tray_text_colors_differ_by_provider():
     a = draw.render_tray('84', 'ok', 'claude', 24)
     b = draw.render_tray('84', 'ok', 'codex', 24)
-    assert a.tobytes() != b.tobytes()
+    c = draw.render_tray('84', 'ok', 'antigravity', 24)
+    assert len({a.tobytes(), b.tobytes(), c.tobytes()}) == 3
 
 
 @pytest.mark.parametrize('n', [16, 32, 64, 256])
@@ -111,7 +112,7 @@ def test_app_icon_is_the_logo_with_clear_corners(n):
     assert img.getpixel((0, 0))[3] == 0 and img.getpixel((n // 2, n // 2))[3] > 200
 
 
-@pytest.mark.parametrize('prov', ['claude', 'codex'])
+@pytest.mark.parametrize('prov', ['claude', 'codex', 'antigravity'])
 def test_provider_logo_files_load(prov):
     img = Image.open(os.path.join(draw.LOGOS, f'{prov}.png'))
     assert img.size == (64, 64) and img.mode == 'RGBA'
@@ -359,3 +360,33 @@ def test_a_redrawn_part_matches_a_full_redraw(scale, width):
     assert redrawn == 4
     diff = ImageChops.difference(img, want)
     assert max(hi for _, hi in diff.getextrema()) <= 3  # resampling at the part's edge, invisible
+
+
+@pytest.mark.parametrize('light', [False, True])
+def test_antigravity_is_hidden_when_absent_and_renders_when_present(light):
+    draw.use_palette(light)
+    try:
+        base = states()
+        base_img, base_hits = draw.render_window(base, NOW, 680, 1.0)
+        for absent in (L.ProviderState(), L.ProviderState(missing=L.NOT_INSTALLED), L.ProviderState(missing=L.NOT_SIGNED_IN)):
+            with_absent = {**base, 'antigravity': absent}
+            assert draw.window_height(with_absent, NOW) == draw.window_height(base, NOW)
+            img, hits = draw.render_window(with_absent, NOW, 680, 1.0)
+            assert img.tobytes() == base_img.tobytes() and hits == base_hits
+
+        agy = L.ProviderState(
+            [L.Row('gemini-5h', 'Session · Gemini', 12, NOW + 3600, 300),
+             L.Row('3p-5h', 'Session · Claude & GPT', 0, NOW + 3600, 300),
+             L.Row('gemini-weekly', 'Weekly · Gemini', 5, NOW + 86400 * 5, 10080)],
+            NOW - 60, account={'email': 'you@example.com', 'plan': 'Google AI Ultra Lite'},
+        )
+        with_agy = {**base, 'antigravity': agy}
+        assert draw.window_height(with_agy, NOW) > draw.window_height(base, NOW)
+        img, hits = draw.render_window(with_agy, NOW, 680, 1.0)
+        assert {'bar:antigravity:gemini-5h', 'bar:antigravity:3p-5h', 'bar:antigravity:gemini-weekly'} <= set(hits)
+        m = draw.card_model('antigravity', agy, agy.rows[0], NOW, 'MY-PC')
+        assert (m['name'], m['plan'], m['email']) == ('Antigravity', 'Google AI Ultra Lite', 'you@example.com')
+        patch, _, ch = draw.render_card(img, m, hits['bar:antigravity:gemini-5h'], 1.0)
+        assert 'card' in ch and 'email' in ch and patch.width > 0
+    finally:
+        draw.use_palette(False)

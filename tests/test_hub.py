@@ -250,6 +250,7 @@ def test_app_shows_hub_accounts_and_goes_back_without_a_hub(monkeypatch, tmp_pat
     monkeypatch.setattr(L, 'fetch_claude_dated', lambda: ([L.Row('seven_day', 'Weekly', 30, None, 10080)], time.time()))
     monkeypatch.setattr(L, 'claude_resets', lambda force=False: [])
     monkeypatch.setattr(L, 'claude_who', lambda g: None)
+    monkeypatch.setattr(L, 'fetch_antigravity', lambda: (_ for _ in ()).throw(L.Unavailable(L.NOT_INSTALLED)))
     monkeypatch.setattr(L, 'close_all', lambda: None)
     monkeypatch.setattr(L.CLAUDE, 'close', lambda: asked.append('closed'))
     monkeypatch.setattr(A, 'CACHE', str(tmp_path / 'last.json'))
@@ -339,3 +340,55 @@ def test_a_hovered_button_is_drawn_in_place_with_hub_bars(scale):
             patch, at = draw.render_part(part, hover)
             got.paste(patch, at)
     assert max(hi for _, hi in ImageChops.difference(got, want).getextrema()) <= 2
+
+
+AGY_QUOTA = {'groups': [
+    {'displayName': 'Gemini Models', 'buckets': [
+        {'bucketId': 'gemini-5h', 'window': '5h', 'remainingFraction': 0.9, 'resetTime': '2099-01-01T00:00:00Z'},
+        {'bucketId': 'gemini-weekly', 'window': 'weekly', 'remainingFraction': 0.95, 'resetTime': '2099-01-08T00:00:00Z'},
+    ]},
+    {'displayName': 'Claude and GPT models', 'buckets': [
+        {'bucketId': '3p-5h', 'window': '5h', 'remainingFraction': 1.0, 'resetTime': '2099-01-01T00:00:00Z'},
+    ]},
+]}
+AGY_PLAN = {'cloudaicompanionProject': 'proj-from-load',
+            'paidTier': {'id': 'g1-ultra-lite-tier', 'name': 'Google AI Ultra'}}
+
+
+def test_hub_reads_antigravity_accounts_with_fallback_endpoint_and_plan(hub):
+    files = [
+        {'id': 'ag1.json', 'provider': 'antigravity', 'email': 'a@example.com', 'auth_index': 'ag1',
+         'project_id': 'proj-1'},
+        {'id': 'ag2.json', 'provider': 'antigravity', 'label': 'b@example.com', 'auth_index': 'ag2'},
+        {'id': 'ag_off.json', 'provider': 'antigravity', 'auth_index': 'ag3', 'disabled': True},
+    ]
+
+    class AgyHub:
+        def __init__(self):
+            self.sent = []
+
+        def __call__(self, req, timeout):
+            body = json.loads(req.data) if req.data else None
+            self.sent.append((req.get_method(), req.full_url, body))
+            if req.full_url.endswith('/auth-files'):
+                return Reply(json.dumps({'files': files}).encode())
+            if body['url'] == L.ANTIGRAVITY_PLAN_URL:
+                return Reply(json.dumps({'status_code': 200, 'body': json.dumps(AGY_PLAN)}).encode())
+            if body['auth_index'] == 'ag2' and 'daily-cloudcode-pa.googleapis.com' in body['url']:
+                return Reply(json.dumps({'status_code': 503, 'body': '{}'}).encode())
+            return Reply(json.dumps({'status_code': 200, 'body': json.dumps(AGY_QUOTA)}).encode())
+
+    fake = AgyHub()
+    L._urlopen = fake
+    accounts, at, err = L.hub_accounts('http://localhost:8317', KEY, 'antigravity')
+    assert err is None and at is not None and len(accounts) == 2
+    assert [a.who for a in accounts] == [
+        {'email': 'a@example.com', 'plan': 'Google AI Ultra Lite'},
+        {'email': 'b@example.com', 'plan': 'Google AI Ultra Lite'},
+    ]
+    assert [r.key for r in accounts[0].rows] == ['gemini-5h', '3p-5h', 'gemini-weekly']
+    # ag2 fell back to sandbox after 503 and used cloudaicompanionProject from loadCodeAssist
+    ag2_quota_calls = [b for _, u, b in fake.sent if u.endswith('/api-call') and b['auth_index'] == 'ag2'
+                       and b['url'] != L.ANTIGRAVITY_PLAN_URL]
+    assert len(ag2_quota_calls) == 2 and json.loads(ag2_quota_calls[1]['data']) == {'project': 'proj-from-load'}
+    assert all(b['auth_index'] != 'ag3' for _, _, b in fake.sent if b)

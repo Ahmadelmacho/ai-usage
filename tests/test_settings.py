@@ -16,6 +16,15 @@ def test_save_then_load(tmp_path):
     assert not (tmp_path / 'settings.json.tmp').exists()
 
 
+def test_optional_antigravity_color_omitted_when_default_and_kept_when_custom(tmp_path):
+    path = str(tmp_path / 'settings.json')
+    S.save(path, S.DEFAULTS)
+    assert 'antigravity' not in (tmp_path / 'settings.json').read_text()
+    assert S.load(path)['antigravity'] == S.DEFAULTS['antigravity']
+    S.save(path, {**S.DEFAULTS, 'antigravity': '#445566'})
+    assert S.load(path)['antigravity'] == '#445566'
+
+
 @pytest.mark.parametrize('content', ['{not json', '[]', '5', '', '{"theme": 3}', '{"theme": []}', '{"theme": {}}'])
 def test_broken_file_gives_defaults(tmp_path, content):
     (tmp_path / 's.json').write_text(content)
