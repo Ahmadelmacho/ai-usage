@@ -10,11 +10,11 @@
 
 <br>
 
-<img src="docs/screenshots/tray.png" width="190" alt="Dark taskbar with 94 in orange and 100 in white next to the clock">
+<img src="docs/screenshots/tray.png" width="560" alt="Windows taskbar preview with Claude (94 orange), Codex (100 white), and optional Antigravity (96 purple) next to the clock">
 
 <br><br>
 
-<img src="docs/screenshots/dark.png" width="660" alt="Usage limits window in dark mode with bars and a frosted-glass hover card">
+<img src="docs/screenshots/dark.png" width="840" alt="Usage limits window in dark mode with annotated callouts for pace tracking, frosted hover cards, free resets, and optional Antigravity">
 
 </div>
 
@@ -44,12 +44,12 @@ Run the same command anytime to update, or click **Update to vX.Y.Z** right insi
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/light.png" width="400" alt="Usage limits window in light mode"><br>
-      <sub><b>Light mode</b> (or Match Windows)</sub>
+      <img src="docs/screenshots/light.png" width="420" alt="Light mode and Match Windows theme"><br>
+      <sub><b>Light mode &amp; Match Windows</b></sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/not-installed.png" width="400" alt="Missing provider shown as a small card"><br>
-      <sub><b>Clean fallback</b> when a CLI isn't installed</sub>
+      <img src="docs/screenshots/hub.png" width="420" alt="Multi-account CLIProxyAPI hub with side-by-side bars per account"><br>
+      <sub><b>Multi-account CLIProxyAPI hub</b></sub>
     </td>
   </tr>
 </table>
