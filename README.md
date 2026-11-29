@@ -6,9 +6,9 @@ A Windows tray app that shows how much of your Claude Code and Codex plan limits
 
 The window in dark mode, with the card that opens when you hover a bar.
 
-Not made by or affiliated with Anthropic or OpenAI.
-Claude and Codex logos are trademarks of Anthropic and OpenAI.
-Logo images come from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT, see `usage_tray/logos/LICENSE`).
+Not made by or affiliated with Anthropic, OpenAI or Google.
+Claude, Codex and Antigravity logos are trademarks of Anthropic, OpenAI and Google.
+Claude and Codex logo images come from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT, see `usage_tray/logos/LICENSE`).
 
 ## Install or update
 
@@ -29,8 +29,8 @@ The app looks for a new release a minute after it starts and every 6 hours after
 
 ## What it shows
 
-- Orange number: Claude's 5-hour % left, or the weekly one if your plan has no 5-hour limit. White number: Codex's 5-hour % left, or the weekly one if your plan has no 5-hour limit. Both turn amber at 25% and red at 10%.
-- If Claude Code or Codex is not installed or not signed in, it gets no number. The window shows a small "Not installed" or "Not signed in" card for it, and the number comes back by itself within 5 minutes of a sign-in (or at once on Refresh). If neither one works, the Claude number stays as "–" so you can still open the app.
+- Orange number: Claude's 5-hour % left, or the weekly one if your plan has no 5-hour limit. White number: Codex's 5-hour % left, or the weekly one if your plan has no 5-hour limit. Purple number (only if you have Antigravity): Antigravity's Gemini 5-hour % left. All turn amber at 25% and red at 10%.
+- If Claude Code or Codex is not installed or not signed in, it gets no number. The window shows a small "Not installed" or "Not signed in" card for it, and the number comes back by itself within 5 minutes of a sign-in (or at once on Refresh). If you don't use Antigravity, nothing shows for it anywhere — no tray number, no window section and no Settings row. If no provider works, the Claude number stays as "–" so you can still open the app.
 - Hover a number for reset times. Click it to open the window. Right-click for Check for updates, Refresh, Open and Close.
 - In the window, hover a bar for a card with your email, plan, this PC's name, what's left, when it resets and how you compare to an even pace. The email stays blurred until you click it. Settings has Dark, Light and Match Windows.
 - It checks every 5 seconds. When a check fails, it keeps showing the last good numbers and tries again a little later.
@@ -85,7 +85,8 @@ It asks your own signed-in `claude` and `codex` programs, the same way [T3 Code]
 - Codex: `codex app-server`, then the documented methods `account/rateLimits/read` and `account/read` (for the email).
 - Claude free resets: `GET https://api.anthropic.com/api/oauth/usage?cedar_ember=1`, at most every 5 minutes. **Use** sends `POST /api/organizations/<your org>/reset_rate_limits`. Anthropic doesn't document these calls either.
 - Codex free resets come in the `account/rateLimits/read` answer. **Use reset** sends `account/rateLimitResetCredit/consume`.
-- Hub: `GET <hub>/v0/management/auth-files` lists the accounts. For each one, `POST <hub>/v0/management/api-call` has the hub ask `https://api.anthropic.com/api/oauth/usage` or `https://chatgpt.com/backend-api/wham/usage` with that account's login.
+- Antigravity (optional): if Antigravity is running on this PC (its local daemon in `~/.gemini/antigravity/daemon`) or added to a CLIProxyAPI hub, the app reads its 5-hour and weekly quotas for Gemini and Claude & GPT models, plus your email and plan. If you don't have Antigravity, nothing is shown.
+- Hub: `GET <hub>/v0/management/auth-files` lists the accounts. For each one, `POST <hub>/v0/management/api-call` has the hub ask `https://api.anthropic.com/api/oauth/usage`, `https://chatgpt.com/backend-api/wham/usage`, or Google's `v1internal:retrieveUserQuotaSummary` / `v1internal:loadCodeAssist` with that account's login.
 
 Both programs stay running between checks, with plugins and auto-updates off. The app restarts them every 30 minutes, after a failed check, and when you switch accounts. When the app quits, they quit too.
 

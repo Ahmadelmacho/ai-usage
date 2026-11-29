@@ -14,19 +14,21 @@ SS = 3  # draw window pictures 3x larger, then shrink: smooth edges on rounded s
 # T3 uses see-through ones on the page; RGBA tuples are drawn see-through. Hover card: the dropdown-glass look.
 DARK = {'BG': '#000000', 'TEXT': '#f7f7f7', 'MUTED': '#b3b3b3', 'DIM': '#737373', 'WARN': '#f5a524',
         'LINK': '#6cb6ff', 'BORDER': '#131313', 'TRACK': '#080808',
-        'FILL': {'codex': '#5b5b5b', 'claude': '#512f23'}, 'HATCH': {'codex': '#383838', 'claude': '#321e18'},
+        'FILL': {'codex': '#5b5b5b', 'claude': '#512f23', 'antigravity': '#342d4d'},
+        'HATCH': {'codex': '#383838', 'claude': '#321e18', 'antigravity': '#201c30'},
         'LINE': (251, 251, 251, 19), 'CONTROL': (252, 252, 252, 13), 'CONTROL_HOVER': (252, 252, 252, 25),
         'CONTROL_EDGE': (252, 252, 252, 39), 'POPOVER': (17, 17, 17), 'GLASS': 0.508, 'BLUR': 16, 'SATURATE': 1.08,
         'EDGE': (247, 247, 247, 26), 'SHEEN': ('top', (255, 255, 255, 15)), 'SHADOW': (18, 44, -18, 204)}
 LIGHT = {'BG': '#fcfcfc', 'TEXT': '#0f0f11', 'MUTED': '#52525a', 'DIM': '#65656c', 'WARN': '#9a5800',
          'LINK': '#0a5fc2', 'BORDER': '#e8e8e9', 'TRACK': '#fafafa',
-         'FILL': {'codex': '#a8a8a8', 'claude': '#eeccc1'}, 'HATCH': {'codex': '#cbcbcb', 'claude': '#f3e0d9'},
+         'FILL': {'codex': '#a8a8a8', 'claude': '#eeccc1', 'antigravity': '#d8d3ee'},
+         'HATCH': {'codex': '#cbcbcb', 'claude': '#f3e0d9', 'antigravity': '#e8e5f4'},
          'LINE': (218, 218, 221, 153), 'CONTROL': (255, 255, 255, 255), 'CONTROL_HOVER': (249, 249, 250, 255),
          'CONTROL_EDGE': (203, 203, 207, 255), 'POPOVER': (255, 255, 255), 'GLASS': 0.508, 'BLUR': 12,
          'SATURATE': 1.14, 'EDGE': (15, 15, 17, 26), 'SHEEN': ('bottom', (0, 0, 0, 10)), 'SHADOW': (16, 40, -18, 140)}
 AMBER = '#f5a524'  # tray badges: the same in both themes
 RED = '#e5484d'
-TRAY_TEXT = {'claude': '#d97757', 'codex': '#e6e9ee'}
+TRAY_TEXT = {'claude': '#d97757', 'codex': '#e6e9ee', 'antigravity': '#8c7bd1'}
 
 
 def use_palette(light):
@@ -204,7 +206,12 @@ LINE_H = 22  # the "Couldn't check" / old-numbers line above the cards
 STATUS_H = 28  # a 12 gap, then a reset's note ("Using a reset…") under the cards
 BAR_X, BAR_Y, BAR_H = 217, 31, 32  # where a card's bar starts, its top and height (T3: 11rem column, gap 24)
 BAR_GAP, BAR_CHIP_MIN = 6, 96
-NAMES = {'codex': 'Codex', 'claude': 'Claude'}
+NAMES = {'codex': 'Codex', 'claude': 'Claude', 'antigravity': 'Antigravity'}
+WHO = {'claude': 'Anthropic', 'codex': 'OpenAI', 'antigravity': 'Google'}
+
+
+def visible_states(states):
+    return {p: st for p, st in states.items() if L.shown(p, st)}
 
 
 def _bar(p, x0, y0, x1, y1, row, provider, now, left=None, banked=0):
@@ -314,7 +321,7 @@ def _note_card(p, x0, y0, x1, text):
 
 def window_height(states, now=None, notes=None):
     h = 64
-    for i, (prov, st) in enumerate(states.items()):
+    for i, (prov, st) in enumerate(visible_states(states).items()):
         h += (SECTION_GAP if i else 0) + HEAD_H
         if st.missing:  # name and a small card that says why, nothing else
             h += NOTE_H
@@ -409,13 +416,14 @@ def _render_content(states, now, width, scale, busy, update, check, notes, fx, p
     hits['settings'] = gear = (bx1 - 66, 17, bx1 - 36, 47)
     part(gear, ('settings', 'settings!'),
          lambda q, fx: gear_icon(q, bx1 - 51, 32, 16, TEXT, _button(q, gear, 'settings', fx)))
-    checked = [s.checked_at for s in states.values() if s.checked_at]
+    shown = visible_states(states)
+    checked = [s.checked_at for s in shown.values() if s.checked_at]
     status = 'Checking…' if busy else f'Checked {L.clock(max(checked))}' if checked else ''  # old numbers say so below
     p.text(bx1 - 78, 32, status, font('segoeui.ttf', 13 * k), DIM, anchor='rm')
 
     y = 64
     small = font('segoeui.ttf', 12 * k)
-    for i, (prov, st) in enumerate(states.items()):
+    for i, (prov, st) in enumerate(shown.items()):
         y += SECTION_GAP if i else 0
         provider_logo(p, prov, PAD + 10, y + 10, 16)
         p.text(PAD + 28, y + 10, NAMES[prov], font('seguisb.ttf', 14 * k), TEXT, anchor='lm')
@@ -424,11 +432,11 @@ def _render_content(states, now, width, scale, busy, update, check, notes, fx, p
             y += _note_card(p, PAD, y, width - PAD, st.missing)
             continue
         if st.error:
-            shown = f' Showing {L.clock(st.checked_at)}.' if st.checked_at and st.rows else ''
-            p.text(PAD + 1, y + 8, f"Couldn't check: {st.error}.{shown}", small, WARN, anchor='lm')
+            shown_at = f' Showing {L.clock(st.checked_at)}.' if st.checked_at and st.rows else ''
+            p.text(PAD + 1, y + 8, f"Couldn't check: {st.error}.{shown_at}", small, WARN, anchor='lm')
             y += LINE_H
         elif L.stale(st, now):
-            who = 'Anthropic' if prov == 'claude' else 'OpenAI'
+            who = WHO.get(prov, NAMES[prov])
             p.text(PAD + 1, y + 8, f"Numbers from {L.clock(st.checked_at)}. {who} hasn't sent newer ones yet.",
                    small, MUTED, anchor='lm')
             y += LINE_H
@@ -509,7 +517,7 @@ def card_height(m):
 def card_room(states, now, host=None):
     """Window height (logical px) the tallest hover card needs, so it always fits with its last button."""
     return max((card_height(card_model(p, st, r, now, host)) + 2 * CARD_MARGIN
-                for p, st in states.items() if not st.missing for r in st.rows), default=0)
+                for p, st in visible_states(states).items() if not st.missing for r in st.rows), default=0)
 
 
 def scramble(s):

@@ -92,3 +92,13 @@ def test_repeated_checks_reuse_one_copy_and_leave_nothing_running():
     L.close_all()
     time.sleep(1)
     assert leaked_probes(since) == []
+
+
+@pytest.mark.skipif(not L._antigravity_daemons(), reason='Antigravity daemon not running')
+def test_antigravity_live():
+    t0 = time.time()
+    rows, who = L.fetch_antigravity()
+    assert time.time() - t0 < 10
+    assert rows and all(0 <= r.used <= 100 for r in rows)
+    assert L.tray_row('antigravity', rows) is not None
+    assert who is None or isinstance(who, dict)

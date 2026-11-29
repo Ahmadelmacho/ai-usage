@@ -26,9 +26,16 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 
 CREATE_NO_WINDOW = 0x08000000
-SESSION_MINS, WEEK_MINS = 300, 10080
+SESSION_MINS, DAY_MINS, WEEK_MINS = 300, 1440, 10080
 PROBE_TIMEOUT = 25  # seconds, same as T3
+OPTIONAL = frozenset({'antigravity'})  # hidden everywhere (window, tray, Settings) when not present
 log = logging.getLogger('ai-usage.limits')
+
+
+def shown(provider, state):
+    """Whether `provider` should appear in the window, tray, and Settings. Claude and Codex always show in the
+    window (with a small card if missing); optional providers show nothing unless available or reporting an error."""
+    return provider not in OPTIONAL or (not state.missing and bool(state.rows or state.error))
 
 
 class ProbeError(Exception):
@@ -217,6 +224,86 @@ def parse_codex(result):
     return rows
 
 
+_AGY_WINDOWS = {
+    '5h': (SESSION_MINS, 'Session'), 'five-hour': (SESSION_MINS, 'Session'), 'five_hour': (SESSION_MINS, 'Session'),
+    'five hour limit': (SESSION_MINS, 'Session'), '5 hour limit': (SESSION_MINS, 'Session'),
+    '5-hour limit': (SESSION_MINS, 'Session'),
+    'daily': (DAY_MINS, 'Daily'), 'day': (DAY_MINS, 'Daily'), 'daily limit': (DAY_MINS, 'Daily'),
+    'weekly': (WEEK_MINS, 'Weekly'), 'week': (WEEK_MINS, 'Weekly'), 'weekly limit': (WEEK_MINS, 'Weekly'),
+    'monthly': (None, 'Monthly'), 'month': (None, 'Monthly'), 'monthly limit': (None, 'Monthly'),
+}
+ANTIGRAVITY_PLANS = {
+    'free-tier': 'Antigravity Free',
+    'g1-pro-tier': 'Google AI Pro',
+    'g1-ultra-tier': 'Google AI Ultra',
+    'g1-ultra-lite-tier': 'Google AI Ultra Lite',
+}
+
+
+def _antigravity_group_name(name):
+    s = _text(name)
+    if not s:
+        return None
+    low = re.sub(r'\s+', ' ', s).lower()
+    if low == 'gemini models':
+        return 'Gemini'
+    if low in ('claude and gpt models', 'claude & gpt models'):
+        return 'Claude & GPT'
+    return re.sub(r'\s+models$', '', s, flags=re.I).strip() or s
+
+
+def _antigravity_window(window, display_name):
+    for raw in (window, display_name):
+        s = _text(raw)
+        if not s:
+            continue
+        norm = re.sub(r'\s*(?:-|:)?\s*remaining$', '', re.sub(r'\s+', ' ', s).lower()).strip()
+        if norm in _AGY_WINDOWS:
+            return _AGY_WINDOWS[norm]
+    return None, _text(display_name) or _text(window) or 'Limit'
+
+
+def antigravity_plan(tier_id, tier_name=None):
+    tid = _text(tier_id)
+    if tid and tid.lower() in ANTIGRAVITY_PLANS:
+        return ANTIGRAVITY_PLANS[tid.lower()]
+    return _text(tier_name) or tid
+
+
+def parse_antigravity(body):
+    """`body` is RetrieveUserQuotaSummary's JSON payload (either hub's `{groups}` or local daemon's `{response: {groups}}`)."""
+    if isinstance(body, dict) and 'groups' not in body and isinstance(body.get('response'), dict):
+        body = body['response']
+    groups = body.get('groups') if isinstance(body, dict) else None
+    if not isinstance(groups, list):
+        raise ProbeError('no limits for this login')
+    rows, seen = [], set()
+    ordered = sorted(
+        (g for g in groups if isinstance(g, dict)),
+        key=lambda g: 0 if 'gemini' in str(g.get('displayName') or g.get('display_name') or '').lower() else 1,
+    )
+    for g in ordered:
+        gname = _antigravity_group_name(g.get('displayName') or g.get('display_name'))
+        slug = re.sub(r'[^a-z0-9]+', '_', (gname or 'group').lower()).strip('_') or 'group'
+        for b in g.get('buckets') or []:
+            if not isinstance(b, dict):
+                continue
+            frac = _num(b['remainingFraction'] if 'remainingFraction' in b else b.get('remaining_fraction'))
+            if frac is None:
+                continue
+            mins, wlabel = _antigravity_window(b.get('window'), b.get('displayName') or b.get('display_name'))
+            key = _text(b.get('bucketId') or b.get('bucket_id')) or f'{slug}:{mins or wlabel.lower()}'
+            if key in seen:
+                continue
+            seen.add(key)
+            label = f'{wlabel} · {gname}' if gname else wlabel
+            resets = _iso_to_epoch(b.get('resetTime') or b.get('reset_time'))
+            rows.append(Row(key, label, _clamp((1.0 - frac) * 100), resets, mins))
+    if not rows:
+        raise ProbeError('no limits for this login')
+    return sorted(rows, key=lambda r: (r.window_mins or math.inf, 0 if r.key.lower().startswith('gemini') else 1))
+
+
 # ---------- talking to the CLIs ----------
 
 _k32 = ctypes.WinDLL('kernel32', use_last_error=True)
@@ -275,6 +362,20 @@ class _MemCounters(ctypes.Structure):  # PROCESS_MEMORY_COUNTERS
 _k32.QueryInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID]
 _k32.OpenProcess.restype, _k32.OpenProcess.argtypes = wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 _k32.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD]
+_k32.GetExitCodeProcess.restype, _k32.GetExitCodeProcess.argtypes = wintypes.BOOL, [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+
+
+def _pid_alive(pid):
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return False
+    h = _k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return False
+    try:
+        code = wintypes.DWORD()
+        return bool(_k32.GetExitCodeProcess(h, ctypes.byref(code)) and code.value == 259)  # STILL_ACTIVE
+    finally:
+        _k32.CloseHandle(h)
 
 
 def working_set_mb(handle):
@@ -672,6 +773,125 @@ def fetch_codex():
     return parse_codex(ask_codex())
 
 
+def _antigravity_daemon_dirs():
+    override = os.environ.get('ANTIGRAVITY_DAEMON_DIR')
+    if override:
+        return [override]
+    base = os.path.join(os.path.expanduser('~'), '.gemini')
+    return [os.path.join(base, name, 'daemon') for name in ('antigravity', 'antigravity-ide', 'antigravity-cli')]
+
+
+def _antigravity_daemons():
+    """Live local Antigravity language-server descriptors (`(http_port, csrf_token)`), newest first."""
+    found = []
+    for folder in _antigravity_daemon_dirs():
+        try:
+            entries = [e for e in os.scandir(folder) if e.is_file() and e.name.endswith('.json')]
+        except OSError:
+            continue
+        for e in entries:
+            try:
+                found.append((e.stat().st_mtime_ns, e.path))
+            except OSError:
+                continue
+    found.sort(reverse=True)
+    daemons = []
+    for _, path in found:
+        d = _read_json(path)
+        if not isinstance(d, dict):
+            continue
+        pid, port, csrf = d.get('pid'), d.get('httpPort'), _text(d.get('csrfToken'))
+        if (isinstance(port, int) and not isinstance(port, bool) and 1 <= port <= 65535
+                and csrf and _pid_alive(pid)):
+            daemons.append((port, csrf))
+    return daemons
+
+
+def _antigravity_local_call(port, csrf, method, timeout=5):
+    """POST to the local Antigravity language server on loopback. Never leaks `csrf`."""
+    url = f'http://127.0.0.1:{port}/exa.language_server_pb.LanguageServerService/{method}'
+    req = urllib.request.Request(
+        url, method='POST', data=b'{}',
+        headers={'Content-Type': 'application/json', 'Connect-Protocol-Version': '1', 'X-Codeium-Csrf-Token': csrf},
+    )
+    csrf = None
+    try:
+        try:
+            with _urlopen(req, timeout) as r:
+                status, raw = r.status, r.read(HUB_MAX_BYTES + 1)
+        except urllib.error.HTTPError as e:
+            status, raw = e.code, b''
+            e.close()
+    except Exception as e:  # noqa: BLE001
+        raise ProbeError('no answer' if isinstance(e, TimeoutError) or 'timed out' in str(e) else 'unreachable') from None
+    finally:
+        req = None
+    if len(raw) > HUB_MAX_BYTES:
+        return status, None
+    try:
+        return status, json.loads(raw) if raw else None
+    except ValueError:
+        return status, None
+
+
+def antigravity_who(status_body):
+    """{'email', 'plan'} from GetUserStatus's JSON body, or None."""
+    us = status_body.get('userStatus') if isinstance(status_body, dict) else None
+    if not isinstance(us, dict):
+        return None
+    email = _text(us.get('email'))
+    tier = us.get('userTier') if isinstance(us.get('userTier'), dict) else None
+    plan = antigravity_plan(tier.get('id'), tier.get('name')) if tier else None
+    if not plan:
+        ps = us.get('planStatus') if isinstance(us.get('planStatus'), dict) else None
+        pi = ps.get('planInfo') if isinstance(ps, dict) and isinstance(ps.get('planInfo'), dict) else None
+        plan = _text(pi.get('planName')) if pi else None
+    return {'email': email, 'plan': plan} if email or plan else None
+
+
+def fetch_antigravity():
+    """Local Antigravity limits and account info `(rows, who)` from a running Antigravity daemon."""
+    daemons = _antigravity_daemons()
+    if not daemons:
+        raise Unavailable(NOT_INSTALLED)
+    signed_out = False
+    last_err = None
+    for port, csrf in daemons:
+        try:
+            status, body = _antigravity_local_call(port, csrf, 'RetrieveUserQuotaSummary')
+        except ProbeError as e:
+            if str(e) != 'unreachable':
+                last_err = str(e)
+            continue
+        if status in (401, 403):
+            signed_out = True
+            continue
+        if status != 200:
+            last_err = f'Antigravity answered {status}'
+            continue
+        who = None
+        try:
+            ust, ubody = _antigravity_local_call(port, csrf, 'GetUserStatus')
+            if ust == 200:
+                who = antigravity_who(ubody)
+        except ProbeError:
+            pass
+        try:
+            rows = parse_antigravity(body)
+        except ProbeError as e:
+            if who is None:
+                signed_out = True
+            else:
+                last_err = str(e)
+            continue
+        return rows, who
+    if signed_out and not last_err:
+        raise Unavailable(NOT_SIGNED_IN)
+    if last_err:
+        raise ProbeError(last_err)
+    raise Unavailable(NOT_INSTALLED)
+
+
 def close_all():
     CLAUDE.close()
     CODEX.close()
@@ -752,6 +972,10 @@ def tray_row(provider, rows, accounts=()):
         return keys.get('five_hour') or keys.get('seven_day')
     if not rows:
         return None
+    if provider == 'antigravity':
+        gemini = [r for r in rows if r.key.lower().startswith('gemini')] or rows
+        return next((r for r in gemini if r.window_mins == SESSION_MINS),
+                    next((r for r in rows if r.window_mins == SESSION_MINS), gemini[0]))
     main = [r for r in rows if r.key.split(':')[0] == rows[0].key.split(':')[0]]  # parse_codex puts the main limit first
     return next((r for r in main if r.window_mins == SESSION_MINS), main[0])
 
@@ -1076,7 +1300,14 @@ HUB_READ_SECS = 300
 HUB_AGAIN_SECS = 10
 HUB_MAX_BYTES = 1 << 20
 HUB_USAGE = {'claude': ANTHROPIC + '/api/oauth/usage', 'codex': 'https://chatgpt.com/backend-api/wham/usage'}
-HUB_ASKED = {'claude': 'Anthropic', 'codex': 'OpenAI'}
+HUB_ASKED = {'claude': 'Anthropic', 'codex': 'OpenAI', 'antigravity': 'Google'}
+ANTIGRAVITY_QUOTA_URLS = (
+    'https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary',
+    'https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal:retrieveUserQuotaSummary',
+    'https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary',
+)
+ANTIGRAVITY_PLAN_URL = 'https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist'
+ANTIGRAVITY_UA = 'antigravity/hub/2.23.0 darwin/arm64'
 _hub = {'source': None, 'at': None, 'value': {}, 'errors': {}, 'failed': None, 'lock': threading.Lock()}
 
 
@@ -1160,7 +1391,73 @@ def hub_codex_rows(body):
     return rows
 
 
+def _antigravity_project(f):
+    for box in (f, f.get('metadata'), f.get('attributes')):
+        if not isinstance(box, dict):
+            continue
+        for k in ('project_id', 'projectId', 'gemini_virtual_project'):
+            if _text(box.get(k)):
+                return _text(box[k])
+    return None
+
+
+def _hub_parse_body(answer):
+    body = answer.get('body') if isinstance(answer, dict) else None
+    try:
+        body = json.loads(body) if isinstance(body, str) else body
+    except ValueError:
+        body = None
+    return body if isinstance(body, dict) else None
+
+
+def _hub_antigravity_account(base, key, f):
+    header = {'Authorization': 'Bearer $TOKEN$', 'Content-Type': 'application/json', 'User-Agent': ANTIGRAVITY_UA}
+    project, plan = _antigravity_project(f), None
+    try:
+        info = _hub_call(base, key, 'api-call', {
+            'auth_index': f.get('auth_index'), 'method': 'POST', 'url': ANTIGRAVITY_PLAN_URL, 'header': header,
+            'data': json.dumps({'metadata': {'ideType': 'ANTIGRAVITY'}}),
+        })
+        if isinstance(info, dict) and info.get('status_code') == 200:
+            ibody = _hub_parse_body(info)
+            if ibody:
+                paid = ibody.get('paidTier') or ibody.get('paid_tier')
+                cur = ibody.get('currentTier') or ibody.get('current_tier')
+                tier = paid if isinstance(paid, dict) and (paid.get('id') or paid.get('name')) else cur
+                if isinstance(tier, dict):
+                    plan = antigravity_plan(tier.get('id'), tier.get('name'))
+                project = project or _text(ibody.get('cloudaicompanionProject'))
+    except ProbeError:
+        pass
+    if not project:
+        raise ProbeError('Antigravity account is missing project_id')
+    payload = json.dumps({'project': project})
+    last_err = None
+    for url in ANTIGRAVITY_QUOTA_URLS:
+        answer = _hub_call(base, key, 'api-call', {
+            'auth_index': f.get('auth_index'), 'method': 'POST', 'url': url, 'header': header, 'data': payload,
+        })
+        status = answer.get('status_code') if isinstance(answer, dict) else None
+        if status != 200:
+            said = status if isinstance(status, int) else 'nothing'
+            last_err = f'Google answered {said} through the hub'
+            continue
+        body = _hub_parse_body(answer)
+        if not body:
+            last_err = 'the hub answer was not understood'
+            continue
+        try:
+            rows = parse_antigravity(body)
+        except ProbeError as e:
+            last_err = str(e)
+            continue
+        return Account(rows, {'email': _text(f.get('email')) or _text(f.get('label')), 'plan': plan})
+    raise ProbeError(last_err or 'no limits for this login')
+
+
 def _hub_account(base, key, provider, f):
+    if provider == 'antigravity':
+        return _hub_antigravity_account(base, key, f)
     token = f.get('id_token') if isinstance(f.get('id_token'), dict) else {}
     header = {'Authorization': 'Bearer $TOKEN$', 'Content-Type': 'application/json'}
     if provider == 'claude':
@@ -1176,12 +1473,8 @@ def _hub_account(base, key, provider, f):
     if status != 200:
         said = status if isinstance(status, int) else 'nothing'
         raise ProbeError(f'{HUB_ASKED[provider]} answered {said} through the hub')
-    body = answer.get('body')
-    try:
-        body = json.loads(body) if isinstance(body, str) else body
-    except ValueError:
-        body = None
-    if not isinstance(body, dict):
+    body = _hub_parse_body(answer)
+    if not body:
         raise ProbeError('the hub answer was not understood')
     if provider == 'claude':
         return Account(hub_claude_rows(body), {'email': _text(f.get('email')), 'plan': None})
@@ -1195,8 +1488,9 @@ def _hub_read(base, key, old):
     files = listed.get('files') if isinstance(listed, dict) else None
     if not isinstance(files, list):
         raise ProbeError('the hub answer was not understood')
-    files = [f for f in files if isinstance(f, dict) and f.get('provider') in HUB_USAGE and not f.get('disabled')]
-    _claude_version()
+    files = [f for f in files if isinstance(f, dict) and f.get('provider') in HUB_ASKED and not f.get('disabled')]
+    if any(f.get('provider') == 'claude' for f in files):
+        _claude_version()
 
     def read(f):
         try:

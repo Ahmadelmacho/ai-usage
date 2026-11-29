@@ -63,16 +63,18 @@ try {
     # IsPromoted=1 shows a tray icon on the taskbar instead of under the ^ arrow (only set once).
     # Windows 10 has no such key: there the numbers sit under the ^ arrow until dragged out.
     $promoted = 0
-    for ($i = 0; $i -lt 20 -and $promoted -lt 2 -and -not $Menus -and (Test-Path 'HKCU:\Control Panel\NotifyIconSettings'); $i++) {
+    for ($i = 0; $i -lt 20 -and -not $Menus -and (Test-Path 'HKCU:\Control Panel\NotifyIconSettings'); $i++) {
         Start-Sleep -Milliseconds 500
-        $promoted = 0
+        $found = 0
         foreach ($k in Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings') {
             $p = Get-ItemProperty $k.PSPath
             if ($p.ExecutablePath -eq $exe) {
                 if ($null -eq $p.IsPromoted) { Set-ItemProperty $k.PSPath -Name IsPromoted -Value 1 -Type DWord }
-                $promoted++
+                $found++
             }
         }
+        if ($found -ge 2 -and $found -eq $promoted) { break }
+        $promoted = $found
     }
 
     Write-Host "`nAI Usage is installed and running. Look for two numbers next to the clock." -ForegroundColor Green
