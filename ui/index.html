@@ -1,0 +1,1879 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Usage</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --surface: #070708;
+      --text: #f7f7f7;
+      --muted: #b3b3b3;
+      --dim: #737373;
+      --warn: #f5a524;
+      --link: #6cb6ff;
+      --border: #19191b;
+      --track: #080808;
+      --fill-claude: #512f23;
+      --hatch-claude: #321e18;
+      --fill-codex: #5b5b5b;
+      --hatch-codex: #383838;
+      --fill-antigravity: #342d4d;
+      --hatch-antigravity: #201c30;
+      --line: rgba(251, 251, 251, 0.085);
+      --control: rgba(252, 252, 252, 0.055);
+      --control-hover: rgba(252, 252, 252, 0.11);
+      --control-active: rgba(252, 252, 252, 0.16);
+      --control-edge: rgba(252, 252, 252, 0.15);
+      --chip-bg: rgba(0, 0, 0, 0.85);
+      --popover-bg: rgba(17, 17, 19, 0.72);
+      --popover-edge: rgba(247, 247, 247, 0.11);
+      --popover-sheen: rgba(255, 255, 255, 0.07);
+      --popover-shadow: 0 18px 44px -18px rgba(0, 0, 0, 0.85);
+      --modal-backdrop: rgba(0, 0, 0, 0.65);
+      --modal-bg: #0e0e10;
+      --danger: #e5484d;
+      --danger-hover: #f0575c;
+    }
+
+    :root.light,
+    body.light {
+      --bg: #fcfcfc;
+      --surface: #ffffff;
+      --text: #0f0f11;
+      --muted: #52525a;
+      --dim: #65656c;
+      --warn: #9a5800;
+      --link: #0a5fc2;
+      --border: #e6e6e8;
+      --track: #f5f5f6;
+      --fill-claude: #eeccc1;
+      --hatch-claude: #f3e0d9;
+      --fill-codex: #a8a8a8;
+      --hatch-codex: #cbcbcb;
+      --fill-antigravity: #d8d3ee;
+      --hatch-antigravity: #e8e5f4;
+      --line: rgba(15, 15, 17, 0.1);
+      --control: #ffffff;
+      --control-hover: #f4f4f6;
+      --control-active: #ebebef;
+      --control-edge: #cbcbcf;
+      --chip-bg: rgba(252, 252, 252, 0.86);
+      --popover-bg: rgba(255, 255, 255, 0.78);
+      --popover-edge: rgba(15, 15, 17, 0.11);
+      --popover-sheen: rgba(0, 0, 0, 0.04);
+      --popover-shadow: 0 16px 40px -18px rgba(0, 0, 0, 0.42);
+      --modal-backdrop: rgba(15, 15, 17, 0.32);
+      --modal-bg: #ffffff;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html {
+      background: var(--bg);
+      height: 100%;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+      overflow-x: hidden;
+      min-height: 100vh;
+      transition: background-color 180ms ease, color 180ms ease;
+    }
+
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 16px 20px 22px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 36px;
+      margin-bottom: 20px;
+    }
+
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .header-title {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      white-space: nowrap;
+    }
+
+    .update-link {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--link);
+      background: rgba(108, 182, 255, 0.12);
+      border: 1px solid rgba(108, 182, 255, 0.32);
+      cursor: pointer;
+      height: 24px;
+      padding: 0 10px;
+      border-radius: 999px;
+      text-decoration: none;
+      transition: background 140ms ease, transform 90ms ease;
+      white-space: nowrap;
+    }
+
+    body.light .update-link {
+      background: rgba(10, 95, 194, 0.08);
+      border-color: rgba(10, 95, 194, 0.25);
+    }
+
+    .update-link:hover { background: rgba(108, 182, 255, 0.2); }
+    body.light .update-link:hover { background: rgba(10, 95, 194, 0.14); }
+    .update-link:active { transform: scale(0.97); }
+
+    .check-btn {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+      background: var(--control);
+      border: 1px solid var(--control-edge);
+      border-radius: 6px;
+      height: 24px;
+      padding: 0 10px;
+      cursor: pointer;
+      transition: background 140ms ease, color 140ms ease, transform 90ms ease;
+      white-space: nowrap;
+    }
+
+    .check-btn:hover:not(:disabled) { background: var(--control-hover); color: var(--text); }
+    .check-btn:active:not(:disabled) { background: var(--control-active); transform: scale(0.98); }
+    .check-btn:disabled { color: var(--dim); cursor: default; }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .checked-text {
+      font-size: 12.5px;
+      color: var(--dim);
+      margin-right: 6px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .icon-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: var(--control);
+      border: 1px solid var(--control-edge);
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 140ms ease, transform 90ms ease;
+    }
+
+    .icon-btn:hover { background: var(--control-hover); }
+    .icon-btn:active { background: var(--control-active); transform: scale(0.95); }
+    .icon-btn svg { width: 15px; height: 15px; }
+    .icon-btn.busy svg { color: var(--dim); animation: spin 0.9s linear infinite; }
+
+    @keyframes spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    /* Provider sections */
+    .sections {
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+
+    .provider-section {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .provider-head {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin-bottom: 11px;
+    }
+
+    .provider-logo {
+      width: 18px;
+      height: 18px;
+      object-fit: contain;
+      display: block;
+      flex-shrink: 0;
+    }
+
+    .provider-name {
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .status-line {
+      font-size: 12px;
+      margin: -2px 0 9px 1px;
+      line-height: 1.35;
+    }
+
+    .status-line.warn { color: var(--warn); }
+    .status-line.stale { color: var(--muted); }
+    .reset-note {
+      font-size: 12px;
+      color: var(--muted);
+      margin: 10px 0 0 1px;
+      animation: fade-in 180ms ease;
+    }
+
+    @keyframes fade-in {
+      from { opacity: 0; transform: translateY(2px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .cards {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .note-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      min-height: 54px;
+      padding: 0 17px;
+      display: flex;
+      align-items: center;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    .usage-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      min-height: 92px;
+      padding: 14px 17px;
+      display: grid;
+      grid-template-columns: 184px 1fr;
+      align-items: center;
+      gap: 18px;
+      transition: border-color 160ms ease;
+    }
+
+    .usage-card:hover {
+      border-color: var(--control-edge);
+    }
+
+    .row-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .row-label {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .row-number-line {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+    }
+
+    .row-pct {
+      font-size: 30px;
+      font-weight: 600;
+      line-height: 1;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .row-left-word {
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    .pace-ico {
+      display: inline-flex;
+      align-items: center;
+      color: var(--muted);
+      margin-left: 1px;
+      transform: translateY(2px);
+    }
+
+    .pace-ico svg { width: 14px; height: 14px; }
+
+    /* Bar group (single bar OR multi-account hub side-by-side bars) */
+    .bars-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+    }
+
+    .bar-track {
+      position: relative;
+      flex: 1 1 0;
+      min-width: 0;
+      height: 32px;
+      border-radius: 7px;
+      overflow: hidden;
+      background-color: var(--track);
+      cursor: pointer;
+    }
+
+    .bar-track.prov-claude { --bar-fill: var(--fill-claude); --bar-hatch: var(--hatch-claude); }
+    .bar-track.prov-codex { --bar-fill: var(--fill-codex); --bar-hatch: var(--hatch-codex); }
+    .bar-track.prov-antigravity { --bar-fill: var(--fill-antigravity); --bar-hatch: var(--hatch-antigravity); }
+
+    .bar-track.hatched {
+      background-image: repeating-linear-gradient(
+        -45deg,
+        transparent 0px,
+        transparent 4px,
+        var(--bar-hatch) 4px,
+        var(--bar-hatch) 5.5px
+      );
+    }
+
+    .bar-fill {
+      position: absolute;
+      inset: 0 auto 0 0;
+      background: var(--bar-fill);
+      transition: width 420ms cubic-bezier(0.22, 1.22, 0.36, 1);
+    }
+
+    /* Crisp white even-pace vertical marker with dark cutout gap */
+    .pace-marker {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 6px;
+      transform: translateX(-50%);
+      background: var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 2;
+      transition: left 420ms cubic-bezier(0.22, 1.22, 0.36, 1);
+    }
+
+    .pace-marker::after {
+      content: "";
+      width: 2px;
+      height: 26px;
+      border-radius: 1.5px;
+      background: var(--text);
+    }
+
+    .bar-chip {
+      position: absolute;
+      right: 7px;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 3;
+      height: 20px;
+      padding: 0 7px;
+      border-radius: 5px;
+      background: var(--chip-bg);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+      pointer-events: none;
+      font-variant-numeric: tabular-nums;
+      backdrop-filter: blur(6px);
+    }
+
+    .bar-chip .sep { color: var(--muted); margin: 0 2px; }
+    .bar-chip .bank-num { font-weight: 650; }
+    .bar-chip svg { width: 11.5px; height: 11.5px; flex-shrink: 0; }
+
+    /* Frosted glass hover card */
+    .hover-card {
+      position: fixed;
+      width: 320px;
+      max-width: calc(100vw - 16px);
+      padding: 15px 16px;
+      border-radius: 10px;
+      background: var(--popover-bg);
+      border: 1px solid var(--popover-edge);
+      box-shadow: var(--popover-shadow), inset 0 1px 0 var(--popover-sheen);
+      backdrop-filter: blur(18px) saturate(1.12);
+      -webkit-backdrop-filter: blur(18px) saturate(1.12);
+      z-index: 100;
+      opacity: 0;
+      transform: translateY(4px) scale(0.985);
+      pointer-events: none;
+      transition: opacity 150ms ease, transform 170ms cubic-bezier(0.2, 1.15, 0.3, 1);
+    }
+
+    .hover-card.open {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+    }
+
+    .hc-head {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .hc-head img { width: 16px; height: 16px; object-fit: contain; }
+    .hc-name { font-size: 14px; font-weight: 600; }
+
+    .hc-email {
+      margin-top: 4px;
+      font-family: Consolas, "Cascadia Mono", monospace;
+      font-size: 11.5px;
+      color: var(--muted);
+      cursor: pointer;
+      display: inline-block;
+      border-radius: 3px;
+      transition: filter 160ms ease, color 140ms ease;
+    }
+
+    .hc-email.blurred {
+      filter: blur(4px);
+    }
+
+    .hc-email:hover { color: var(--text); }
+
+    .hc-div {
+      height: 1px;
+      background: var(--line);
+      margin: 10px 0;
+    }
+
+    .hc-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 12px;
+    }
+
+    .hc-kv {
+      display: grid;
+      grid-template-columns: 84px 1fr;
+      gap: 10px;
+      align-items: baseline;
+    }
+
+    .hc-k { color: var(--muted); }
+    .hc-v {
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .hc-credits {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .hc-credit-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+    }
+
+    .hc-credit-text {
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .use-btn {
+      height: 24px;
+      padding: 0 10px;
+      border-radius: 6px;
+      background: var(--control);
+      border: 1px solid var(--control-edge);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 140ms ease, transform 90ms ease;
+    }
+
+    .use-btn:hover:not(:disabled) { background: var(--control-hover); }
+    .use-btn:active:not(:disabled) { background: var(--control-active); transform: scale(0.96); }
+    .use-btn:disabled { opacity: 0.45; cursor: default; }
+
+    /* Modals (Settings & Reset Confirmation) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: var(--modal-backdrop);
+      backdrop-filter: blur(6px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 200;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 150ms ease;
+      padding: 16px;
+    }
+
+    .modal-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .modal {
+      width: 100%;
+      max-width: 420px;
+      background: var(--modal-bg);
+      border: 1px solid var(--popover-edge);
+      border-radius: 12px;
+      padding: 18px 20px;
+      box-shadow: var(--popover-shadow);
+      transform: translateY(6px) scale(0.98);
+      transition: transform 170ms cubic-bezier(0.2, 1.15, 0.3, 1);
+      max-height: calc(100vh - 32px);
+      overflow-y: auto;
+    }
+
+    .modal-backdrop.open .modal {
+      transform: translateY(0) scale(1);
+    }
+
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+
+    .modal-title {
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+    .set-group {
+      margin-bottom: 16px;
+    }
+
+    .set-group:last-child { margin-bottom: 0; }
+
+    .set-heading {
+      font-size: 12.5px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+
+    .set-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin: -4px 0 8px;
+    }
+
+    .theme-pills {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .theme-pill {
+      height: 30px;
+      border-radius: 7px;
+      border: 1px solid var(--control-edge);
+      background: var(--control);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 140ms ease;
+    }
+
+    .theme-pill:hover { background: var(--control-hover); color: var(--text); }
+    .theme-pill.active {
+      background: var(--text);
+      color: var(--bg);
+      border-color: var(--text);
+      font-weight: 600;
+    }
+
+    .color-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .color-item {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .color-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+    }
+
+    .color-prov {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .color-prov img {
+      width: 15px;
+      height: 15px;
+      object-fit: contain;
+    }
+
+    .color-controls {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .color-trigger {
+      height: 28px;
+      padding: 0 9px 0 6px;
+      border-radius: 7px;
+      border: 1px solid var(--control-edge);
+      background: var(--control);
+      color: var(--text);
+      font-family: Consolas, "Cascadia Mono", monospace;
+      font-size: 11.5px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+      transition: background 140ms ease, border-color 140ms ease;
+    }
+
+    .color-trigger:hover, .color-trigger.active {
+      background: var(--control-hover);
+      border-color: var(--text);
+    }
+
+    .color-chip {
+      width: 14px;
+      height: 14px;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      flex-shrink: 0;
+    }
+
+    body.light .color-chip {
+      border-color: rgba(15, 15, 17, 0.2);
+    }
+
+    /* Modern themed inline HSV color picker */
+    .cp-drawer {
+      background: var(--control);
+      border: 1px solid var(--control-edge);
+      border-radius: 10px;
+      padding: 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      animation: fade-in 150ms ease;
+    }
+
+    .cp-sv {
+      position: relative;
+      width: 100%;
+      height: 128px;
+      border-radius: 7px;
+      cursor: crosshair;
+      overflow: hidden;
+      border: 1px solid var(--control-edge);
+      touch-action: none;
+    }
+
+    .cp-sv-white {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(to right, #ffffff, rgba(255, 255, 255, 0));
+    }
+
+    .cp-sv-black {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(to top, #000000, rgba(0, 0, 0, 0));
+    }
+
+    .cp-thumb {
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2px solid #ffffff;
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.45);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+
+    .cp-hue {
+      position: relative;
+      width: 100%;
+      height: 14px;
+      border-radius: 999px;
+      cursor: ew-resize;
+      background: linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%);
+      border: 1px solid var(--control-edge);
+      touch-action: none;
+    }
+
+    .cp-hue-thumb {
+      position: absolute;
+      top: 50%;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 2px solid #111111;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+
+    .cp-bottom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .cp-presets {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .cp-preset {
+      width: 18px;
+      height: 18px;
+      border-radius: 5px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      cursor: pointer;
+      padding: 0;
+      transition: transform 100ms ease, border-color 120ms ease;
+    }
+
+    body.light .cp-preset { border-color: rgba(15, 15, 17, 0.18); }
+    .cp-preset:hover { transform: scale(1.14); border-color: var(--text); }
+
+    .cp-hex {
+      width: 82px;
+      height: 26px;
+      padding: 0 7px;
+      border-radius: 6px;
+      border: 1px solid var(--control-edge);
+      background: var(--modal-bg);
+      color: var(--text);
+      font-family: Consolas, "Cascadia Mono", monospace;
+      font-size: 11.5px;
+      outline: none;
+    }
+
+    .cp-hex:focus { border-color: var(--text); }
+
+    /* Zoom toast */
+    .zoom-toast {
+      position: fixed;
+      left: 50%;
+      bottom: 14px;
+      transform: translateX(-50%) translateY(6px);
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--popover-bg);
+      border: 1px solid var(--popover-edge);
+      backdrop-filter: blur(14px);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      box-shadow: var(--popover-shadow);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 140ms ease, transform 160ms ease;
+      z-index: 300;
+    }
+
+    .zoom-toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Update progress modal */
+    .upd-track {
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--control);
+      border: 1px solid var(--control-edge);
+      overflow: hidden;
+      margin: 12px 0 8px;
+    }
+
+    .upd-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: var(--link);
+      transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .upd-detail {
+      font-size: 12.5px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .upd-error {
+      margin-top: 10px;
+      font-size: 12.5px;
+      color: var(--danger);
+      line-height: 1.45;
+    }
+
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--control-edge); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--dim); }
+
+    .btn {
+      height: 28px;
+      padding: 0 11px;
+      border-radius: 7px;
+      border: 1px solid var(--control-edge);
+      background: var(--control);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 140ms ease, transform 90ms ease;
+    }
+
+    .btn:hover { background: var(--control-hover); }
+    .btn:active { background: var(--control-active); transform: scale(0.97); }
+    .btn.primary {
+      background: var(--text);
+      color: var(--bg);
+      border-color: var(--text);
+      font-weight: 600;
+    }
+    .btn.primary:hover { opacity: 0.9; }
+    .btn.danger {
+      background: var(--danger);
+      color: #ffffff;
+      border-color: var(--danger);
+      font-weight: 600;
+    }
+    .btn.danger:hover { background: var(--danger-hover); }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-bottom: 8px;
+    }
+
+    .field label {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .field input {
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 1px solid var(--control-edge);
+      background: var(--control);
+      color: var(--text);
+      font-size: 12.5px;
+      outline: none;
+    }
+
+    .field input:focus { border-color: var(--text); }
+
+    .hub-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .hub-note {
+      margin-top: 8px;
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    .confirm-body {
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.5;
+      margin-bottom: 16px;
+      white-space: pre-line;
+    }
+
+    .confirm-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="header-left">
+        <span class="header-title">Usage limits</span>
+        <span id="updateSlot"></span>
+      </div>
+      <div class="header-right">
+        <span class="checked-text" id="checkedText"></span>
+        <button class="icon-btn" id="btnSettings" title="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+        <button class="icon-btn" id="btnRefresh" title="Refresh">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+            <polyline points="21 3 21 9 15 9"></polyline>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="sections" id="sections"></div>
+  </div>
+
+  <!-- Frosted Glass Hover Card -->
+  <div class="hover-card" id="hoverCard"></div>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop" id="settingsBackdrop">
+    <div class="modal" id="settingsModal">
+      <div class="modal-head">
+        <span class="modal-title">AI Usage settings</span>
+        <button class="icon-btn" id="btnCloseSettings" title="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="set-group">
+        <div class="set-heading">Window theme</div>
+        <div class="theme-pills" id="themePills">
+          <button class="theme-pill" data-theme="dark">Dark</button>
+          <button class="theme-pill" data-theme="light">Light</button>
+          <button class="theme-pill" data-theme="system">Match Windows</button>
+        </div>
+      </div>
+
+      <div class="set-group">
+        <div class="set-heading">Colors (tray &amp; bars)</div>
+        <div class="color-list" id="colorList"></div>
+      </div>
+
+      <div class="set-group">
+        <div class="set-heading">Hub (optional)</div>
+        <div class="set-sub">Show every account of a CLIProxyAPI hub.</div>
+        <div class="field">
+          <label for="hubUrl">Address</label>
+          <input id="hubUrl" type="text" placeholder="http://localhost:8317" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="hubKey">Management key</label>
+          <input id="hubKey" type="password" placeholder="Paste management key" autocomplete="off" />
+        </div>
+        <div class="hub-actions">
+          <button class="btn primary" id="btnHubSave">Save</button>
+          <button class="btn" id="btnHubRemove">Remove</button>
+        </div>
+        <div class="hub-note" id="hubNote"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reset Confirmation Modal -->
+  <div class="modal-backdrop" id="confirmBackdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <span class="modal-title" id="confirmTitle">Use reset?</span>
+      </div>
+      <div class="confirm-body" id="confirmBody"></div>
+      <div class="confirm-actions">
+        <button class="btn" id="btnConfirmCancel">Cancel</button>
+        <button class="btn danger" id="btnConfirmYes">Use reset</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Update Progress Modal -->
+  <div class="modal-backdrop" id="updateBackdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <span class="modal-title" id="updTitle">Updating AI Usage</span>
+      </div>
+      <div class="upd-track"><div class="upd-fill" id="updFill"></div></div>
+      <div class="upd-detail">
+        <span id="updDetail">Starting update…</span>
+        <span id="updPct">0%</span>
+      </div>
+      <div class="upd-error" id="updError" style="display:none"></div>
+      <div class="confirm-actions" id="updActions" style="display:none;margin-top:14px">
+        <button class="btn" id="btnUpdClose">Close</button>
+        <button class="btn primary" id="btnUpdRetry">Retry</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Zoom indicator pill -->
+  <div class="zoom-toast" id="zoomToast">100%</div>
+
+  <script>
+    const invoke = window.__TAURI__?.core?.invoke;
+    const listen = window.__TAURI__?.event?.listen;
+
+    const CARD_OPEN_MS = 300;
+    const CARD_CLOSE_MS = 150;
+
+    let payload = null;
+    let activeCardKey = null;
+    let activeCardAnchor = null;
+    let emailRevealed = false;
+    let openTimer = null;
+    let closeTimer = null;
+    let pendingReset = null;
+    let cardLookup = new Map();
+    let openPickerProv = null;
+    let pickerDragging = false;
+    let pickerSyncTimer = null;
+    let lastFittedCount = -1;
+    let currentZoom = 1.0;
+    let zoomToastTimer = null;
+
+    const COLOR_PRESETS = ['#d97757', '#e6e9ee', '#8c7bd1', '#38bdf8', '#22c55e', '#f5a524', '#ec4899', '#ef4444'];
+
+    const DEFAULT_BARS = {
+      dark: {
+        claude: { fill: '#512f23', hatch: '#321e18' },
+        codex: { fill: '#5b5b5b', hatch: '#383838' },
+        antigravity: { fill: '#342d4d', hatch: '#201c30' },
+      },
+      light: {
+        claude: { fill: '#eeccc1', hatch: '#f3e0d9' },
+        codex: { fill: '#a8a8a8', hatch: '#cbcbcb' },
+        antigravity: { fill: '#d8d3ee', hatch: '#e8e5f4' },
+      },
+    };
+
+    function hexToRgb(hex) {
+      const h = (hex || '').replace('#', '');
+      if (h.length !== 6) return [128, 128, 128];
+      return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+    }
+
+    function rgbToHex(r, g, b) {
+      const clamp = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+      return `#${clamp(r)}${clamp(g)}${clamp(b)}`;
+    }
+
+    function mixHex(a, b, t) {
+      const [ar, ag, ab] = hexToRgb(a);
+      const [br, bg, bb] = hexToRgb(b);
+      return rgbToHex(ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t);
+    }
+
+    function hexToHsv(hex) {
+      let [r, g, b] = hexToRgb(hex).map((v) => v / 255);
+      const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+      let h = 0;
+      if (d !== 0) {
+        if (max === r) h = ((g - b) / d) % 6;
+        else if (max === g) h = (b - r) / d + 2;
+        else h = (r - g) / d + 4;
+        h *= 60;
+        if (h < 0) h += 360;
+      }
+      const s = max === 0 ? 0 : d / max;
+      return { h, s, v: max };
+    }
+
+    function hsvToHex(h, s, v) {
+      const c = v * s;
+      const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+      const m = v - c;
+      let r = 0, g = 0, b = 0;
+      if (h < 60) [r, g, b] = [c, x, 0];
+      else if (h < 120) [r, g, b] = [x, c, 0];
+      else if (h < 180) [r, g, b] = [0, c, x];
+      else if (h < 240) [r, g, b] = [0, x, c];
+      else if (h < 300) [r, g, b] = [x, 0, c];
+      else [r, g, b] = [c, 0, x];
+      return rgbToHex((r + m) * 255, (g + m) * 255, (b + m) * 255);
+    }
+
+    function barPaletteFor(provId, colorHex, defaultHex, isLight) {
+      const key = isLight ? 'light' : 'dark';
+      if (colorHex.toLowerCase() === defaultHex.toLowerCase() && DEFAULT_BARS[key][provId]) {
+        return DEFAULT_BARS[key][provId];
+      }
+      const [r, g, b] = hexToRgb(colorHex);
+      const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      if (!isLight) {
+        // Keep very dark custom colors still distinguishable on the #080808 dark track
+        const base = lum < 0.18 ? mixHex(colorHex, '#ffffff', 0.22) : colorHex;
+        return {
+          fill: mixHex('#000000', base, 0.44),
+          hatch: mixHex('#000000', base, 0.25),
+        };
+      }
+      // In light mode, tone down near-white colors so they stay clearly visible on #f5f5f6
+      const base = lum > 0.8 ? mixHex(colorHex, '#3a3a42', 0.45) : colorHex;
+      return {
+        fill: mixHex('#ffffff', base, 0.44),
+        hatch: mixHex('#ffffff', base, 0.22),
+      };
+    }
+
+    function applyProviderColors(data) {
+      const target = document.body;
+      const isLight = !!data.settings.is_light;
+      for (const p of data.providers) {
+        const pal = barPaletteFor(p.id, p.tray_color, p.default_color, isLight);
+        target.style.setProperty(`--fill-${p.id}`, pal.fill);
+        target.style.setProperty(`--hatch-${p.id}`, pal.hatch);
+      }
+    }
+
+    const PACE_ICONS = {
+      on: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>`,
+      under: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 17 13.5 8.5 8.5 13.5 2 7"/><polyline points="16 17 22 17 22 11"/></svg>`,
+      over: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>`,
+    };
+
+    const TICKET_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg>`;
+
+    function esc(s) {
+      return String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function render(data) {
+      payload = data;
+      currentZoom = data.settings.zoom || 1.0;
+      const isLight = !!data.settings.is_light;
+      document.documentElement.classList.toggle('light', isLight);
+      document.body.classList.toggle('light', isLight);
+      applyProviderColors(data);
+
+      // Header update link / check button
+      const updateSlot = document.getElementById('updateSlot');
+      if (data.update_tag) {
+        updateSlot.innerHTML = `<button class="update-link" id="btnUpdate">Update to ${esc(data.update_tag)}</button>`;
+        document.getElementById('btnUpdate').onclick = () => invoke?.('start_update_cmd');
+      } else {
+        updateSlot.innerHTML = `<button class="check-btn" id="btnCheck" ${data.checking_update ? 'disabled' : ''}>${esc(data.check_label)}</button>`;
+        document.getElementById('btnCheck').onclick = () => invoke?.('check_updates_cmd');
+      }
+
+      document.getElementById('checkedText').textContent = data.checked_text || '';
+      document.getElementById('btnRefresh').classList.toggle('busy', !!data.busy);
+
+      // Provider sections
+      cardLookup = new Map();
+      const sectionsEl = document.getElementById('sections');
+      sectionsEl.innerHTML = data.providers.map((prov) => {
+        const logoSrc = `logos/${prov.id}.png`;
+        if (prov.missing) {
+          return `
+            <section class="provider-section">
+              <div class="provider-head">
+                <img class="provider-logo" src="${logoSrc}" alt="" />
+                <span class="provider-name">${esc(prov.name)}</span>
+              </div>
+              <div class="note-card">${esc(prov.missing)}</div>
+            </section>
+          `;
+        }
+
+        let statusHtml = '';
+        if (prov.warning) {
+          statusHtml = `<div class="status-line warn">${esc(prov.warning)}</div>`;
+        } else if (prov.stale_note) {
+          statusHtml = `<div class="status-line stale">${esc(prov.stale_note)}</div>`;
+        }
+
+        let cardsHtml = '';
+        if (prov.rows.length === 0) {
+          const emptyMsg = data.busy || !prov.warning ? 'Checking…' : 'No data yet';
+          cardsHtml = `<div class="note-card">${emptyMsg}</div>`;
+        } else {
+          cardsHtml = `<div class="cards">${prov.rows.map((row) => {
+            const paceSvg = row.pace && PACE_ICONS[row.pace]
+              ? `<span class="pace-ico" title="${row.pace === 'under' ? 'Under pace' : row.pace === 'over' ? 'Over pace' : 'On pace'}">${PACE_ICONS[row.pace]}</span>`
+              : '';
+            const barsHtml = row.bars.map((bar, idx) => {
+              const barKey = `${prov.id}:${row.key}:${idx}`;
+              cardLookup.set(barKey, { card: bar.card, fullName: prov.full_name });
+              const showChip = (bar.countdown || bar.banked > 0) && row.bars.length <= 2;
+              let chipInner = '';
+              if (showChip) {
+                if (bar.countdown) chipInner += `<span>↻ ${esc(bar.countdown)}</span>`;
+                if (bar.countdown && bar.banked > 0) chipInner += `<span class="sep">·</span>`;
+                if (bar.banked > 0) chipInner += `${TICKET_SVG}<span class="bank-num">${bar.banked}</span>`;
+              }
+              const pacePct = bar.pace_frac != null
+                ? Math.max(2, Math.min(98, bar.pace_frac * 100))
+                : null;
+              const paceHtml = pacePct != null
+                ? `<div class="pace-marker" data-pace="${pacePct.toFixed(2)}"></div>`
+                : '';
+              return `
+                <div class="bar-track prov-${esc(prov.id)} ${bar.has_reset ? 'hatched' : ''}"
+                     data-bar-key="${esc(barKey)}">
+                  <div class="bar-fill" data-width="${bar.left_exact.toFixed(2)}"></div>
+                  ${paceHtml}
+                  ${chipInner ? `<div class="bar-chip">${chipInner}</div>` : ''}
+                </div>
+              `;
+            }).join('');
+
+            return `
+              <div class="usage-card">
+                <div class="row-meta">
+                  <div class="row-label">${esc(row.label)}</div>
+                  <div class="row-number-line">
+                    <span class="row-pct">${row.left_pct}%</span>
+                    <span class="row-left-word">left</span>
+                    ${paceSvg}
+                  </div>
+                </div>
+                <div class="bars-wrap">${barsHtml}</div>
+              </div>
+            `;
+          }).join('')}</div>`;
+        }
+
+        const noteHtml = prov.reset_note
+          ? `<div class="reset-note">${esc(prov.reset_note)}</div>`
+          : '';
+
+        return `
+          <section class="provider-section">
+            <div class="provider-head">
+              <img class="provider-logo" src="${logoSrc}" alt="" />
+              <span class="provider-name">${esc(prov.name)}</span>
+            </div>
+            ${statusHtml}
+            ${cardsHtml}
+            ${noteHtml}
+          </section>
+        `;
+      }).join('');
+
+      // Apply bar fill widths & even-pace marker positions via DOM style properties
+      sectionsEl.querySelectorAll('.bar-fill[data-width]').forEach((el) => {
+        el.style.width = `${el.dataset.width}%`;
+      });
+      sectionsEl.querySelectorAll('.pace-marker[data-pace]').forEach((el) => {
+        el.style.left = `${el.dataset.pace}%`;
+      });
+
+      // Attach bar hover/click handlers
+      sectionsEl.querySelectorAll('.bar-track').forEach((el) => {
+        const key = el.dataset.barKey;
+        el.addEventListener('mouseenter', () => {
+          clearTimeout(closeTimer);
+          if (activeCardKey) {
+            showHoverCard(key, el);
+          } else {
+            clearTimeout(openTimer);
+            openTimer = setTimeout(() => showHoverCard(key, el), CARD_OPEN_MS);
+          }
+        });
+        el.addEventListener('mouseleave', () => {
+          clearTimeout(openTimer);
+          scheduleCloseHoverCard();
+        });
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          clearTimeout(openTimer);
+          clearTimeout(closeTimer);
+          if (activeCardKey === key) {
+            closeHoverCard();
+          } else {
+            showHoverCard(key, el);
+          }
+        });
+      });
+
+      // Keep open hover card refreshed if data updated underneath
+      if (activeCardKey && cardLookup.has(activeCardKey)) {
+        const anchor = sectionsEl.querySelector(`[data-bar-key="${CSS.escape(activeCardKey)}"]`);
+        if (anchor) renderHoverCardContent(activeCardKey, anchor);
+      } else if (activeCardKey) {
+        closeHoverCard();
+      }
+
+      if (!pickerDragging) {
+        renderSettings(data);
+      }
+
+      if (data.open_settings) {
+        openSettings();
+      }
+
+      // Auto-fit window height once on launch (or if provider/row count changes before user resizes)
+      const totalRows = data.providers.reduce((sum, p) => sum + (p.rows.length || 1), 0) * 10 + data.providers.length;
+      if (totalRows !== lastFittedCount && invoke) {
+        lastFittedCount = totalRows;
+        requestAnimationFrame(() => {
+          const h = document.querySelector('.container')?.scrollHeight || 0;
+          if (h > 200) invoke('fit_window_height_cmd', { contentHeight: h });
+        });
+      }
+    }
+
+    function showHoverCard(key, anchorEl) {
+      if (!cardLookup.has(key)) return;
+      if (activeCardKey !== key) emailRevealed = false;
+      activeCardKey = key;
+      activeCardAnchor = anchorEl;
+      renderHoverCardContent(key, anchorEl);
+      document.getElementById('hoverCard').classList.add('open');
+    }
+
+    function renderHoverCardContent(key, anchorEl) {
+      const entry = cardLookup.get(key);
+      if (!entry) return;
+      const m = entry.card;
+      const card = document.getElementById('hoverCard');
+
+      const whoRows = [];
+      if (m.plan) whoRows.push(['Plan', m.plan]);
+      if (m.host) whoRows.push(['Signed in', m.host]);
+
+      const emailHtml = m.email
+        ? `<div class="hc-email ${emailRevealed ? '' : 'blurred'}" id="hcEmail" title="Click to ${emailRevealed ? 'hide' : 'reveal'} email">${esc(emailRevealed ? m.email : m.scrambled_email)}</div>`
+        : '';
+
+      const whoHtml = whoRows.length
+        ? `<div class="hc-div"></div><div class="hc-grid">${whoRows.map(([k, v]) =>
+            `<div class="hc-kv"><span class="hc-k">${esc(k)}</span><span class="hc-v">${esc(v)}</span></div>`).join('')}</div>`
+        : '';
+
+      const statsHtml = m.rows.length
+        ? `<div class="hc-div"></div><div class="hc-grid">${m.rows.map(([k, v]) =>
+            `<div class="hc-kv"><span class="hc-k">${esc(k)}</span><span class="hc-v">${esc(v)}</span></div>`).join('')}</div>`
+        : '';
+
+      const creditsHtml = m.credits.length
+        ? `<div class="hc-div"></div><div class="hc-credits">${m.credits.map((c, idx) => `
+            <div class="hc-credit-row">
+              <span class="hc-credit-text" title="${esc(c.summary)}">${esc(c.summary)}</span>
+              <button class="use-btn" data-credit-idx="${idx}" ${m.busy ? 'disabled' : ''}>${esc(c.action)}</button>
+            </div>
+          `).join('')}</div>`
+        : '';
+
+      card.innerHTML = `
+        <div class="hc-head">
+          <img src="logos/${m.prov}.png" alt="" />
+          <span class="hc-name">${esc(m.name)}</span>
+        </div>
+        ${emailHtml}
+        ${whoHtml}
+        ${statsHtml}
+        ${creditsHtml}
+      `;
+
+      const emailEl = document.getElementById('hcEmail');
+      if (emailEl) {
+        emailEl.onclick = (e) => {
+          e.stopPropagation();
+          emailRevealed = !emailRevealed;
+          renderHoverCardContent(key, anchorEl);
+        };
+      }
+
+      card.querySelectorAll('.use-btn').forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const c = m.credits[Number(btn.dataset.creditIdx)];
+          if (!c) return;
+          closeHoverCard();
+          openConfirmReset(m.prov, entry.fullName, c);
+        };
+      });
+
+      // Position above the bar, flip below if needed, clamp inside viewport
+      const rect = anchorEl.getBoundingClientRect();
+      const cw = card.offsetWidth || 320;
+      const ch = card.offsetHeight || 180;
+      const margin = 8;
+      const gap = 8;
+      let left = rect.left + rect.width / 2 - cw / 2;
+      left = Math.max(margin, Math.min(window.innerWidth - margin - cw, left));
+      let top = rect.top - gap - ch;
+      if (top < margin) {
+        top = rect.bottom + gap + ch <= window.innerHeight - margin
+          ? rect.bottom + gap
+          : Math.max(margin, window.innerHeight - margin - ch);
+      }
+      card.style.left = `${Math.round(left)}px`;
+      card.style.top = `${Math.round(top)}px`;
+    }
+
+    function scheduleCloseHoverCard() {
+      clearTimeout(closeTimer);
+      closeTimer = setTimeout(closeHoverCard, CARD_CLOSE_MS);
+    }
+
+    function closeHoverCard() {
+      clearTimeout(openTimer);
+      clearTimeout(closeTimer);
+      activeCardKey = null;
+      activeCardAnchor = null;
+      emailRevealed = false;
+      document.getElementById('hoverCard').classList.remove('open');
+    }
+
+    const hoverCardEl = document.getElementById('hoverCard');
+    hoverCardEl.addEventListener('mouseenter', () => clearTimeout(closeTimer));
+    hoverCardEl.addEventListener('mouseleave', () => scheduleCloseHoverCard());
+
+    document.addEventListener('click', () => {
+      if (activeCardKey) closeHoverCard();
+    });
+
+    // ---------- Settings modal + Modern HSV Color Picker ----------
+
+    function previewColorLocally(provId, hex) {
+      if (!payload) return;
+      const prov = payload.providers.find((p) => p.id === provId);
+      if (!prov) return;
+      prov.tray_color = hex;
+      applyProviderColors(payload);
+
+      const chip = document.querySelector(`.color-trigger[data-prov="${provId}"] .color-chip`);
+      const label = document.querySelector(`.color-trigger[data-prov="${provId}"] .color-hex-label`);
+      if (chip) chip.style.background = hex;
+      if (label) label.textContent = hex;
+    }
+
+    function commitColor(provId, hex, immediate) {
+      previewColorLocally(provId, hex);
+      clearTimeout(pickerSyncTimer);
+      const send = () => invoke?.('set_tray_color', { provider: provId, color: hex });
+      if (immediate) {
+        send();
+      } else {
+        pickerSyncTimer = setTimeout(send, 90);
+      }
+    }
+
+    function bindInlinePicker(drawer, prov) {
+      let hsv = hexToHsv(prov.tray_color);
+      const svBox = drawer.querySelector('.cp-sv');
+      const svThumb = drawer.querySelector('.cp-thumb');
+      const hueBox = drawer.querySelector('.cp-hue');
+      const hueThumb = drawer.querySelector('.cp-hue-thumb');
+      const hexInput = drawer.querySelector('.cp-hex');
+
+      function paintPicker(skipInput) {
+        svBox.style.background = hsvToHex(hsv.h, 1, 1);
+        svThumb.style.left = `${hsv.s * 100}%`;
+        svThumb.style.top = `${(1 - hsv.v) * 100}%`;
+        hueThumb.style.left = `${(hsv.h / 360) * 100}%`;
+        const hex = hsvToHex(hsv.h, hsv.s, hsv.v);
+        if (!skipInput && document.activeElement !== hexInput) {
+          hexInput.value = hex;
+        }
+        return hex;
+      }
+
+      paintPicker(false);
+
+      function startDrag(box, updateFn) {
+        return (e) => {
+          e.preventDefault();
+          pickerDragging = true;
+          box.setPointerCapture?.(e.pointerId);
+          const apply = (ev, final) => {
+            const r = box.getBoundingClientRect();
+            const x = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
+            const y = Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height));
+            updateFn(x, y);
+            const hex = paintPicker(false);
+            commitColor(prov.id, hex, final);
+          };
+          apply(e, false);
+          const onMove = (ev) => apply(ev, false);
+          const onUp = (ev) => {
+            apply(ev, true);
+            pickerDragging = false;
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        };
+      }
+
+      svBox.addEventListener('pointerdown', startDrag(svBox, (x, y) => {
+        hsv.s = x;
+        hsv.v = 1 - y;
+      }));
+
+      hueBox.addEventListener('pointerdown', startDrag(hueBox, (x) => {
+        hsv.h = x * 359.9;
+      }));
+
+      drawer.querySelectorAll('.cp-preset').forEach((btn) => {
+        btn.style.background = btn.dataset.hex;
+        btn.onclick = () => {
+          hsv = hexToHsv(btn.dataset.hex);
+          const hex = paintPicker(false);
+          commitColor(prov.id, hex, true);
+        };
+      });
+
+      hexInput.addEventListener('input', () => {
+        const val = hexInput.value.trim();
+        const norm = val.startsWith('#') ? val : `#${val}`;
+        if (/^#[0-9a-fA-F]{6}$/.test(norm)) {
+          hsv = hexToHsv(norm.toLowerCase());
+          paintPicker(true);
+          commitColor(prov.id, norm.toLowerCase(), false);
+        }
+      });
+
+      hexInput.addEventListener('change', () => {
+        const val = hexInput.value.trim();
+        const norm = val.startsWith('#') ? val : `#${val}`;
+        if (/^#[0-9a-fA-F]{6}$/.test(norm)) {
+          hsv = hexToHsv(norm.toLowerCase());
+          paintPicker(false);
+          commitColor(prov.id, norm.toLowerCase(), true);
+        } else {
+          paintPicker(false);
+        }
+      });
+    }
+
+    function renderSettings(data) {
+      document.querySelectorAll('#themePills .theme-pill').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.theme === data.settings.theme);
+      });
+
+      const colorList = document.getElementById('colorList');
+      colorList.innerHTML = data.providers.map((p) => {
+        const isOpen = openPickerProv === p.id;
+        const presets = [p.default_color, ...COLOR_PRESETS.filter((c) => c.toLowerCase() !== p.default_color.toLowerCase())].slice(0, 8);
+        const drawerHtml = isOpen ? `
+          <div class="cp-drawer" data-drawer-prov="${esc(p.id)}">
+            <div class="cp-sv">
+              <div class="cp-sv-white"></div>
+              <div class="cp-sv-black"></div>
+              <div class="cp-thumb"></div>
+            </div>
+            <div class="cp-hue"><div class="cp-hue-thumb"></div></div>
+            <div class="cp-bottom">
+              <div class="cp-presets">
+                ${presets.map((hex) => `<button type="button" class="cp-preset" data-hex="${esc(hex)}" title="${esc(hex)}"></button>`).join('')}
+              </div>
+              <input class="cp-hex" type="text" maxlength="7" value="${esc(p.tray_color)}" spellcheck="false" />
+            </div>
+          </div>
+        ` : '';
+        return `
+          <div class="color-item">
+            <div class="color-row">
+              <span class="color-prov">
+                <img src="logos/${esc(p.id)}.png" alt="" />
+                <span>${esc(p.full_name)}</span>
+              </span>
+              <div class="color-controls">
+                <button type="button" class="color-trigger ${isOpen ? 'active' : ''}" data-prov="${esc(p.id)}">
+                  <span class="color-chip" data-chip="${esc(p.tray_color)}"></span>
+                  <span class="color-hex-label">${esc(p.tray_color)}</span>
+                </button>
+                <button type="button" class="btn" data-reset-prov="${esc(p.id)}">Reset</button>
+              </div>
+            </div>
+            ${drawerHtml}
+          </div>
+        `;
+      }).join('');
+
+      colorList.querySelectorAll('.color-chip[data-chip]').forEach((el) => {
+        el.style.background = el.dataset.chip;
+      });
+
+      colorList.querySelectorAll('.color-trigger').forEach((btn) => {
+        btn.onclick = () => {
+          openPickerProv = openPickerProv === btn.dataset.prov ? null : btn.dataset.prov;
+          renderSettings(payload);
+        };
+      });
+
+      colorList.querySelectorAll('.cp-drawer').forEach((drawer) => {
+        const prov = data.providers.find((p) => p.id === drawer.dataset.drawerProv);
+        if (prov) bindInlinePicker(drawer, prov);
+      });
+
+      colorList.querySelectorAll('[data-reset-prov]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const next = await invoke?.('reset_tray_color', { provider: btn.dataset.resetProv });
+          if (next) render(next);
+        });
+      });
+
+      const urlInput = document.getElementById('hubUrl');
+      if (document.activeElement !== urlInput) {
+        urlInput.value = data.settings.hub_url || '';
+      }
+      const noteEl = document.getElementById('hubNote');
+      noteEl.textContent = data.settings.hub_note
+        || (data.settings.hub_saved ? 'Key saved. Leave the key box empty to keep it.' : '');
+    }
+
+    function openSettings() {
+      closeHoverCard();
+      document.getElementById('settingsBackdrop').classList.add('open');
+    }
+
+    function closeSettings() {
+      openPickerProv = null;
+      document.getElementById('settingsBackdrop').classList.remove('open');
+    }
+
+    document.getElementById('btnSettings').onclick = openSettings;
+    document.getElementById('btnCloseSettings').onclick = closeSettings;
+    document.getElementById('settingsBackdrop').onclick = (e) => {
+      if (e.target.id === 'settingsBackdrop') closeSettings();
+    };
+
+    document.querySelectorAll('#themePills .theme-pill').forEach((btn) => {
+      btn.onclick = async () => {
+        const next = await invoke?.('set_theme', { theme: btn.dataset.theme });
+        if (next) render(next);
+      };
+    });
+
+    document.getElementById('btnHubSave').onclick = async () => {
+      const url = document.getElementById('hubUrl').value;
+      const key = document.getElementById('hubKey').value;
+      const next = await invoke?.('save_hub', { url, key });
+      if (next) {
+        if (next.settings.hub_note === 'Saved.') {
+          document.getElementById('hubKey').value = '';
+        }
+        render(next);
+      }
+    };
+
+    document.getElementById('btnHubRemove').onclick = async () => {
+      const next = await invoke?.('remove_hub');
+      document.getElementById('hubKey').value = '';
+      if (next) render(next);
+    };
+
+    // ---------- Reset confirmation modal ----------
+
+    function openConfirmReset(provider, fullName, credit) {
+      pendingReset = { provider, kind: credit.kind };
+      const left = `${credit.count} ${credit.count === 1 ? 'reset' : 'resets'} of this kind left`;
+      document.getElementById('confirmTitle').textContent = `Use a ${credit.label}?`;
+      document.getElementById('confirmBody').textContent =
+        `Use one ${credit.label} for ${fullName}?\n\n${left}.\n${credit.description}\n\nThis can't be undone.`;
+      document.getElementById('confirmBackdrop').classList.add('open');
+    }
+
+    function closeConfirmReset() {
+      pendingReset = null;
+      document.getElementById('confirmBackdrop').classList.remove('open');
+    }
+
+    document.getElementById('btnConfirmCancel').onclick = closeConfirmReset;
+    document.getElementById('confirmBackdrop').onclick = (e) => {
+      if (e.target.id === 'confirmBackdrop') closeConfirmReset();
+    };
+    document.getElementById('btnConfirmYes').onclick = async () => {
+      const job = pendingReset;
+      closeConfirmReset();
+      if (job) {
+        await invoke?.('use_reset_cmd', { provider: job.provider, kind: job.kind });
+      }
+    };
+
+    // ---------- Global controls & Zoom (Ctrl + / - / 0 / Wheel) ----------
+
+    document.getElementById('btnRefresh').onclick = () => invoke?.('refresh_now');
+
+    function showZoomToast(z) {
+      const el = document.getElementById('zoomToast');
+      el.textContent = `${Math.round(z * 100)}%`;
+      el.classList.add('show');
+      clearTimeout(zoomToastTimer);
+      zoomToastTimer = setTimeout(() => el.classList.remove('show'), 1100);
+    }
+
+    async function applyZoom(nextZoom) {
+      const target = Math.max(0.65, Math.min(1.65, Math.round(nextZoom * 10) / 10));
+      currentZoom = target;
+      if (payload) payload.settings.zoom = target;
+      showZoomToast(target);
+      if (invoke) {
+        const actual = await invoke('set_zoom_cmd', { zoom: target });
+        if (typeof actual === 'number') {
+          currentZoom = actual;
+          showZoomToast(actual);
+        }
+      }
+    }
+
+    document.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      applyZoom(currentZoom + (e.deltaY < 0 ? 0.1 : -0.1));
+    }, { passive: false });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && !e.altKey) {
+        if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') {
+          e.preventDefault();
+          applyZoom(currentZoom + 0.1);
+          return;
+        }
+        if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') {
+          e.preventDefault();
+          applyZoom(currentZoom - 0.1);
+          return;
+        }
+        if (e.key === '0' || e.code === 'Numpad0') {
+          e.preventDefault();
+          applyZoom(1.0);
+          return;
+        }
+      }
+      if (e.key !== 'Escape') return;
+      if (document.getElementById('confirmBackdrop').classList.contains('open')) {
+        closeConfirmReset();
+      } else if (document.getElementById('settingsBackdrop').classList.contains('open')) {
+        closeSettings();
+      } else if (activeCardKey) {
+        closeHoverCard();
+      } else {
+        invoke?.('hide_window_cmd');
+      }
+    });
+
+    // ---------- Update progress modal ----------
+
+    function renderUpdateProgress(p) {
+      closeHoverCard();
+      closeSettings();
+      const backdrop = document.getElementById('updateBackdrop');
+      const title = document.getElementById('updTitle');
+      const fill = document.getElementById('updFill');
+      const detail = document.getElementById('updDetail');
+      const pct = document.getElementById('updPct');
+      const err = document.getElementById('updError');
+      const actions = document.getElementById('updActions');
+
+      backdrop.classList.add('open');
+      title.textContent = p.tag && p.tag !== 'latest' ? `Updating to ${p.tag}` : 'Updating AI Usage';
+      if (p.error) {
+        fill.style.width = '0%';
+        detail.textContent = 'Update did not complete';
+        pct.textContent = '';
+        err.textContent = p.error;
+        err.style.display = 'block';
+        actions.style.display = 'flex';
+      } else {
+        fill.style.width = `${Math.max(0, Math.min(100, p.percent || 0))}%`;
+        detail.textContent = p.detail || 'Updating…';
+        pct.textContent = `${Math.round(p.percent || 0)}%`;
+        err.style.display = 'none';
+        actions.style.display = 'none';
+      }
+    }
+
+    document.getElementById('btnUpdClose').onclick = () => {
+      document.getElementById('updateBackdrop').classList.remove('open');
+    };
+    document.getElementById('btnUpdRetry').onclick = () => {
+      invoke?.('start_update_cmd');
+    };
+
+    // ---------- Boot ----------
+
+    (async () => {
+      if (listen) {
+        await listen('usage-state', (e) => render(e.payload));
+        await listen('open-settings', () => openSettings());
+        await listen('update-progress', (e) => renderUpdateProgress(e.payload));
+      }
+      if (invoke) {
+        const initial = await invoke('get_payload');
+        if (initial) render(initial);
+      }
+    })();
+  </script>
+</body>
+</html>

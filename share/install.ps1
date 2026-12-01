@@ -1,9 +1,9 @@
 # Installer shipped inside AIUsage.zip by pack.ps1. Copies the app to
-# %LOCALAPPDATA%\Programs\AIUsage, adds Start menu + startup shortcuts, starts it, pins both tray numbers.
+# %LOCALAPPDATA%\Programs\AIUsage, adds Start menu + startup shortcuts, starts it, pins tray icons.
 # A failed install or update puts the old copy back and starts it.
 # For tests/test_install.py: -Dest is the install folder. -CopyOnly copies only (no stop, shortcuts, start or
 # registry). -Menus is a folder that stands in for the Start menu and Startup folders, and skips the tray pin step.
-param([string]$Dest = (Join-Path $env:LOCALAPPDATA 'Programs\AIUsage'), [switch]$CopyOnly, [string]$Menus)
+param([string]$Dest = (Join-Path $env:LOCALAPPDATA 'Programs\AIUsage'), [switch]$CopyOnly, [string]$Menus, [switch]$Silent)
 $ErrorActionPreference = 'Stop'
 $dest = $Dest.TrimEnd('\', '/')  # a trailing slash would put .new inside the install
 $exe = "$dest\AIUsage.exe"
@@ -48,7 +48,7 @@ try {
             $lnk.Arguments = $spot.Args
             $lnk.WorkingDirectory = $dest
             $lnk.IconLocation = "$exe,0"
-            $lnk.Description = 'Claude Code and Codex usage limits'
+            $lnk.Description = 'Live AI plan limits'
             $lnk.Save()
         }
         $app = Start-Process $exe -WorkingDirectory $dest -PassThru  # not the installer's folder, which the app would keep locked
@@ -60,11 +60,11 @@ try {
     if ($movedOld) { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }  # a leftover is harmless
     if ($CopyOnly) { Write-Host "Copied to $dest"; return }
 
-    # IsPromoted=1 shows a tray icon on the taskbar instead of under the ^ arrow (only set once).
-    # Windows 10 has no such key: there the numbers sit under the ^ arrow until dragged out.
+    # IsPromoted=1 shows tray icons on the taskbar instead of under the ^ arrow (only set once).
+    # Windows 10 has no such key: there the icons sit under the ^ arrow until dragged out.
     $promoted = 0
-    for ($i = 0; $i -lt 20 -and -not $Menus -and (Test-Path 'HKCU:\Control Panel\NotifyIconSettings'); $i++) {
-        Start-Sleep -Milliseconds 500
+    for ($i = 0; $i -lt 12 -and -not $Menus -and (Test-Path 'HKCU:\Control Panel\NotifyIconSettings'); $i++) {
+        Start-Sleep -Milliseconds 400
         $found = 0
         foreach ($k in Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings') {
             $p = Get-ItemProperty $k.PSPath
@@ -77,15 +77,18 @@ try {
         $promoted = $found
     }
 
-    Write-Host "`nAI Usage is installed and running. Look for two numbers next to the clock." -ForegroundColor Green
-    if ($promoted -lt 2) { Write-Host "If you don't see them, click the ^ arrow by the clock and drag them out." }
-    foreach ($cli in @(@{ Cmd = 'claude'; Name = 'Claude Code' }, @{ Cmd = 'codex'; Name = 'Codex (optional)' })) {
-        if (-not (Get-Command $cli.Cmd -ErrorAction SilentlyContinue)) {
-            Write-Host "Note: $($cli.Name) is not installed, so it has no tray number until you install it and sign in." -ForegroundColor Yellow
+    if (-not $Silent) {
+        if ($firstInstall) {
+            Write-Host "`n  Done! AI Usage is installed and running." -ForegroundColor Green
+            Write-Host "  Your live limits also appear in the system tray by the clock." -ForegroundColor DarkGray
+        } else {
+            Write-Host "`n  Done! AI Usage is updated and running." -ForegroundColor Green
         }
     }
 } catch {
-    Write-Host "`nInstall failed: $($_.Exception.Message)" -ForegroundColor Red
+    if (-not $Silent) {
+        Write-Host "`nInstall failed: $($_.Exception.Message)" -ForegroundColor Red
+    }
     $ErrorActionPreference = 'Continue'  # from here on, do as much of the rollback as Windows allows
     if (Test-Path -LiteralPath $new) { Remove-Item -LiteralPath $new -Recurse -Force -ErrorAction SilentlyContinue }
     if ($movedOld -and -not $started) {
@@ -96,6 +99,7 @@ try {
     }
     if (-not $CopyOnly -and -not $started -and (Test-Path -LiteralPath $exe)) {
         Start-Process $exe -WorkingDirectory $dest -ErrorAction SilentlyContinue
-        if ($?) { Write-Host 'The app that was in place is running again.' }
+        if ($? -and -not $Silent) { Write-Host 'The previous version is running again.' }
     }
+    exit 1
 }

@@ -6,3 +6,6 @@ __pycache__/
 *.pyc
 *.log
 tests/fixtures/local/
+src-tauri/target/
+src-tauri/gen/
+spikes/
