@@ -1,13 +1,13 @@
-# Push a tag like v1.0.1 (matching usage_tray/__init__.py) to test, build and publish AIUsage.zip as a release.
-# get.ps1 installs the latest release, and the app offers it as "Update to v1.0.1".
-# Tags with a "-" (v1.1.0-beta) do not run: the app cannot read them, and they would publish as "latest".
+# Push a tag like v2.0.0 (matching src-tauri/Cargo.toml & src-tauri/tauri.conf.json) to test, build and publish AIUsage.zip.
+# get.ps1 installs the latest release, and the app checks every 12h and notifies when a newer release drops.
+# Tags with a "-" (v2.1.0-beta) do not run: the app ignores pre-releases, and they would publish as "latest".
 name: release
 on:
   push:
     tags: ['v*', '!v*-*']
 permissions: {}
 jobs:
-  build:  # runs the third-party code (pip, tests, PyInstaller), so it gets a read-only token
+  build:
     runs-on: windows-latest
     permissions:
       contents: read
@@ -15,23 +15,34 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      - name: Update Rust stable toolchain
+        run: |
+          rustup update stable
+          rustup default stable
+          rustc --version
+          cargo --version
+      - name: Tag must be vX.Y.Z and match Cargo.toml and tauri.conf.json
+        run: |
+          if ($env:GITHUB_REF_NAME -notmatch '^v\d+(\.\d+)*$') { throw "tag $env:GITHUB_REF_NAME is not vX.Y.Z" }
+          $cargo = Get-Content -Raw src-tauri\Cargo.toml
+          if ($cargo -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw 'could not read version from src-tauri/Cargo.toml' }
+          $cv = $Matches[1]
+          $tv = (Get-Content -Raw src-tauri\tauri.conf.json | ConvertFrom-Json).version
+          if ("v$cv" -ne $env:GITHUB_REF_NAME) { throw "tag $env:GITHUB_REF_NAME but src-tauri/Cargo.toml says $cv" }
+          if ("v$tv" -ne $env:GITHUB_REF_NAME) { throw "tag $env:GITHUB_REF_NAME but src-tauri/tauri.conf.json says $tv" }
+      - name: Rust tests
+        run: |
+          Set-Location src-tauri
+          cargo test -- --nocapture
+          if ($LASTEXITCODE) { throw 'Rust tests failed' }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: '3.13'
-      - name: Set up .venv (build.ps1 uses .venv)
+      - name: Installer & updater script tests
         run: |
-          py -3.13 -m venv .venv
-          .venv\Scripts\python -m pip install --require-hashes --only-binary :all: -r requirements.lock
-          if ($LASTEXITCODE) { throw 'pip install failed' }
-      - name: Tag must be vX.Y.Z and match __version__
-        run: |
-          if ($env:GITHUB_REF_NAME -notmatch '^v\d+(\.\d+)*$') { throw "tag $env:GITHUB_REF_NAME is not vX.Y.Z" }
-          $v = .venv\Scripts\python -c "import usage_tray; print(usage_tray.__version__)"
-          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "tag $env:GITHUB_REF_NAME but usage_tray/__init__.py says $v" }
-      - name: Tests
-        run: |
-          .venv\Scripts\python -m pytest -q
-          if ($LASTEXITCODE) { throw 'tests failed' }
+          python -m pip install pytest==9.2.0
+          python -m pytest tests/test_get.py tests/test_install.py -q
+          if ($LASTEXITCODE) { throw 'installer tests failed' }
       - name: Build and pack
         run: |
           .\build.ps1

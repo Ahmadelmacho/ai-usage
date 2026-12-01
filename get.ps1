@@ -11,7 +11,15 @@
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'  # Windows PowerShell 5.1 downloads far slower with the progress bar
     $tmp = $null
+    $succeeded = $false
+    $fromOldUpdater = [Environment]::CommandLine -like "*Read-Host 'Press Enter to close'*"
     try {
+        if ($fromOldUpdater) {
+            try { $Host.UI.RawUI.WindowTitle = 'Updating AI Usage' } catch {}
+        }
+        Write-Host ""
+        Write-Host "  AI Usage Updater" -ForegroundColor Cyan
+        Write-Host "  ----------------" -ForegroundColor DarkGray
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         $rel = Invoke-RestMethod -UseBasicParsing -Uri "$($Api.TrimEnd('/'))/repos/Ahmadelmacho/ai-usage/releases/latest" `
             -Headers @{ 'User-Agent' = 'ai-usage-installer'; 'Accept' = 'application/vnd.github+json' }
@@ -19,7 +27,7 @@
         if (-not $asset) { throw "release $($rel.tag_name) has no AIUsage.zip" }
         if ("$($asset.digest)" -notmatch '^sha256:([0-9a-fA-F]{64})$') { throw "release $($rel.tag_name) lists no SHA-256 for AIUsage.zip, so it can't be checked" }
         $want = $Matches[1]
-        Write-Host "Downloading AI Usage $($rel.tag_name) ..."
+        Write-Host "  [1/3] Downloading AI Usage $($rel.tag_name) ..." -ForegroundColor White
         $tmp = Join-Path ([IO.Path]::GetTempPath()) ('AIUsage-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory $tmp | Out-Null
         $zip = Join-Path $tmp 'AIUsage.zip'
@@ -36,6 +44,7 @@
         } else {
             Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $zip -Headers @{ 'User-Agent' = 'ai-usage-installer' }
         }
+        Write-Host "  [2/3] Verifying SHA-256 checksum ..." -ForegroundColor White
         # .NET, not Get-FileHash/Expand-Archive: those are script modules, and Windows PowerShell started under a
         # pwsh 7 PSModulePath (e.g. by an app launched from a pwsh 7 terminal) loads pwsh 7's copies, which fail
         $stream = [IO.File]::OpenRead($zip)
@@ -46,15 +55,23 @@
         [IO.Compression.ZipFile]::ExtractToDirectory($zip, "$tmp\app")
         $install = @(Get-ChildItem -LiteralPath "$tmp\app" -Recurse -Filter 'install.ps1')[0]
         if (-not $install) { throw 'the zip has no install.ps1' }
+        Write-Host "  [3/3] Installing & starting AI Usage ..." -ForegroundColor White
         # A child PowerShell with Bypass: the default policy (Restricted) would refuse to run the .ps1 file in this one
         $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $install.FullName)
         if ($Dest) { $argv += @('-Dest', $Dest) }
         if ($CopyOnly) { $argv += '-CopyOnly' }
         $ps = Join-Path $PSHOME $(if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' })  # not ISE's host
         & $ps @argv  # prints its own "Install failed: ..." and keeps the old app on failure
+        if ($LASTEXITCODE -eq 0) { $succeeded = $true }
     } catch {
-        Write-Host "`nInstall failed: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host "`n  Install failed: $($_.Exception.Message)" -ForegroundColor Red
     } finally {
         if ($tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    # When launched from an older app's dedicated updater window (which appended `Read-Host 'Press Enter to close'`),
+    # auto-close cleanly on success instead of hanging on a prompt. Keep open on errors so the user can read them.
+    if ($succeeded -and $fromOldUpdater -and -not $CopyOnly) {
+        Start-Sleep -Milliseconds 1500
+        [Environment]::Exit(0)
     }
 }

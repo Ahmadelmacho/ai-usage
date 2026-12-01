@@ -89,7 +89,8 @@ def start(popen=subprocess.Popen, tag=None):
     url = f'https://raw.githubusercontent.com/{REPO}/{(tag or offered or "main").strip()}/get.ps1'  # check() passed it parse()
     ps = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'WindowsPowerShell', 'v1.0',
                       'powershell.exe')  # by full path: never a powershell.exe in the current folder or on PATH
-    argv = [ps, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', f"irm {url} | iex; Read-Host 'Press Enter to close'"]
+    argv = [ps, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+            f"irm {url} | iex; if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {{ Read-Host 'Press Enter to close' }}"]
     flags = CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP
     cwd = tempfile.gettempdir()  # never the install folder, which the installer replaces
     # without PSModulePath, Windows PowerShell builds its own; a pwsh 7 one (app started from a pwsh 7 terminal)
