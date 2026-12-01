@@ -11,11 +11,11 @@
 
 <br>
 
-<img src="docs/screenshots/tray.png" width="560" alt="Windows taskbar preview with Claude (94 orange), Codex (100 white), and optional Antigravity (96 purple) next to the clock">
+<a href="https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/main/docs/screenshots/tray.png"><img src="docs/screenshots/tray.png" width="560" alt="Windows taskbar preview with Claude (94 orange), Codex (100 white), and optional Antigravity (96 purple) next to the clock"></a>
 
 <br><br>
 
-<img src="docs/screenshots/dark.png" width="840" alt="Usage limits window in dark mode with annotated callouts for pace tracking, frosted hover cards, free resets, and optional Antigravity">
+<a href="https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/main/docs/screenshots/dark.png"><img src="docs/screenshots/dark.png" width="840" alt="Usage limits window in dark mode with annotated callouts for pace tracking, frosted hover cards, free resets, and optional Antigravity"></a>
 
 </div>
 
@@ -47,17 +47,17 @@ Run the same command anytime to update — AI Usage also checks for updates quie
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/light.png" width="420" alt="Light mode and Match Windows theme"><br>
+      <a href="https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/main/docs/screenshots/light.png"><img src="docs/screenshots/light.png" width="420" alt="Light mode and Match Windows theme"></a><br>
       <sub><b>Light mode &amp; Match Windows</b></sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/settings.png" width="420" alt="Theme-matched inline HSV color picker styling both tray numbers and GUI bars"><br>
+      <a href="https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/main/docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" width="420" alt="Theme-matched inline HSV color picker styling both tray numbers and GUI bars"></a><br>
       <sub><b>Theme-matched HSV color picker</b></sub>
     </td>
   </tr>
   <tr>
     <td align="center" colspan="2">
-      <img src="docs/screenshots/hub.png" width="520" alt="Multi-account CLIProxyAPI hub with side-by-side bars per account"><br>
+      <a href="https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/main/docs/screenshots/hub.png"><img src="docs/screenshots/hub.png" width="520" alt="Multi-account CLIProxyAPI hub with side-by-side bars per account"></a><br>
       <sub><b>Multi-account CLIProxyAPI hub</b></sub>
     </td>
   </tr>
