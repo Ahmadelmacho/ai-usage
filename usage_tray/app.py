@@ -1001,7 +1001,8 @@ class App:
         url, key = ('', '') if remove else (self._hub_url.get().strip(), self._hub_key.get().strip())
         self.hub_note = None
         if not remove and not L.hub_base(url):
-            self.hub_note = 'The address must start with http:// or https://'
+            self.hub_note = (L.HUB_HTTP_ERROR if L.hub_unprotected(url)
+                             else 'The address must start with http:// or https://')
         elif not remove and not key and not self.hub:
             self.hub_note = "Paste the hub's management key"
         else:
@@ -1015,8 +1016,7 @@ class App:
             return
         self.prefs['hub_url'] = url
         self.load_hub()
-        self.hub_note = 'Hub removed' if remove else 'Saved.' + (
-            ' http sends the key unprotected. Use it only on your own network.' if L.hub_unprotected(url) else '')
+        self.hub_note = 'Hub removed' if remove else 'Saved.'
         self._hub_url = self._hub_key = None
         if not self.hub:
             for st in self.states.values():

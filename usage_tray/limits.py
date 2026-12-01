@@ -6,6 +6,7 @@ Both CLIs refresh their own logins. The one exception is Claude's free resets (A
 T3): the Claude login token is read only for those two calls, never saved, logged or refreshed.
 """
 import ctypes
+import ipaddress
 import json
 import logging
 import math
@@ -1315,13 +1316,37 @@ class HubRefused(ProbeError):
     pass
 
 
-def hub_base(url):
+HUB_HTTP_ERROR = 'Use https:// for this hub. Plain http is only allowed for localhost or Tailscale (*.ts.net or 100.64.0.0/10).'
+_TAILSCALE_NET = ipaddress.IPv4Network('100.64.0.0/10')
+
+
+def _hub_http_allowed(host):
+    if host in ('localhost', '127.0.0.1', '::1'):
+        return True
+    name = host[:-1] if host.endswith('.') else host
+    if name == 'localhost' or (name.endswith('.ts.net') and all(name.split('.'))):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip == ipaddress.IPv6Address('::1') or (isinstance(ip, ipaddress.IPv4Address) and ip in _TAILSCALE_NET)
+
+
+def _hub_split(url):
     try:
         u = urllib.parse.urlsplit(url.strip())
         host = u.hostname
     except (ValueError, AttributeError):
         return None
     if u.scheme not in ('http', 'https') or not host or u.username or u.password:
+        return None
+    return u
+
+
+def hub_base(url):
+    u = _hub_split(url)
+    if not u or (u.scheme == 'http' and not _hub_http_allowed(u.hostname)):
         return None
     return f"{u.scheme}://{u.netloc}{re.sub(r'(/management[.]html)?/*$', '', u.path, flags=re.I)}"
 
@@ -1515,13 +1540,15 @@ def _hub_read(base, key, old):
 
 
 def hub_unprotected(url):
-    u = urllib.parse.urlsplit(hub_base(url))
-    return u.scheme == 'http' and u.hostname not in ('localhost', '127.0.0.1', '::1')
+    u = _hub_split(url)
+    return bool(u and u.scheme == 'http' and not _hub_http_allowed(u.hostname))
 
 
 def hub_accounts(url, key, provider, force=False):
     base = hub_base(url)
-    if not base or not key:
+    if not base:
+        raise ProbeError(HUB_HTTP_ERROR if hub_unprotected(url) else 'the hub address or key is missing')
+    if not key:
         raise ProbeError('the hub address or key is missing')
     c = _hub
     with c['lock']:

@@ -68,8 +68,19 @@ def hub(monkeypatch):
 
 @pytest.mark.parametrize('url, base', [
     ('http://localhost:8317/management.html#/', 'http://localhost:8317'),
-    (' https://hub.example/x/ ', 'https://hub.example/x'), ('localhost:8317', None), ('ftp://hub', None),
-    ('http://user:pw@hub', None), ('http://', None), ('', None), (None, None)])
+    ('http://127.0.0.1:8317', 'http://127.0.0.1:8317'),
+    ('http://[::1]:8317', 'http://[::1]:8317'),
+    ('http://hub.ts.net:8317', 'http://hub.ts.net:8317'),
+    ('http://my-hub.tail1234.ts.net:8317/management.html', 'http://my-hub.tail1234.ts.net:8317'),
+    ('http://100.64.0.1:8317', 'http://100.64.0.1:8317'),
+    ('http://100.127.255.254:8317', 'http://100.127.255.254:8317'),
+    (' https://hub.example/x/ ', 'https://hub.example/x'),
+    ('http://hub.example:8317', None), ('http://192.168.1.10:8317', None),
+    ('http://100.63.255.255:8317', None), ('http://100.128.0.0:8317', None),
+    ('http://ts.net:8317', None), ('http://evilts.net:8317', None),
+    ('http://hub.ts.net.evil.com:8317', None), ('http://.ts.net:8317', None),
+    ('localhost:8317', None), ('ftp://localhost', None),
+    ('http://user:pw@localhost', None), ('http://', None), ('', None), (None, None)])
 def test_hub_base(url, base):
     assert L.hub_base(url) == base
 
@@ -119,57 +130,66 @@ def test_hub_read_waits_five_minutes_unless_forced(hub, monkeypatch):
     fake = hub({'i1': (200, CLAUDE_A), 'i2': (200, CLAUDE_B), 'i4': (200, CODEX)})
     clock = {'t': NOW}
     monkeypatch.setattr(L.time, 'time', lambda: clock['t'])
-    L.hub_accounts('http://h', KEY, 'claude')
+    L.hub_accounts('https://h', KEY, 'claude')
     clock['t'] += 5
-    L.hub_accounts('http://h', KEY, 'codex', force=True)
+    L.hub_accounts('https://h', KEY, 'codex', force=True)
     clock['t'] += L.HUB_READ_SECS - 10
-    L.hub_accounts('http://h', KEY, 'claude')
+    L.hub_accounts('https://h', KEY, 'claude')
     assert len(fake.asked()) == 3
     clock['t'] += 20
-    assert L.hub_accounts('http://h', KEY, 'claude')[1] == clock['t'] and len(fake.asked()) == 6
+    assert L.hub_accounts('https://h', KEY, 'claude')[1] == clock['t'] and len(fake.asked()) == 6
     clock['t'] += 30
-    L.hub_accounts('http://h', KEY, 'claude', force=True)
+    L.hub_accounts('https://h', KEY, 'claude', force=True)
     assert len(fake.asked()) == 9
-    L.hub_accounts('http://other', KEY, 'claude')
+    L.hub_accounts('https://other', KEY, 'claude')
     assert len(fake.asked()) == 12
 
 
 def test_an_account_that_cannot_be_read_is_never_silent(hub):
     usage = {'i1': (200, CLAUDE_A), 'i2': (429, {}), 'i4': (429, {})}
     hub(usage)
-    first, _, error = L.hub_accounts('http://h', KEY, 'claude')
+    first, _, error = L.hub_accounts('https://h', KEY, 'claude')
     assert len(first) == 1 and error == 'Anthropic answered 429 through the hub'
     with pytest.raises(L.ProbeError, match='OpenAI answered 429 through the hub'):
-        L.hub_accounts('http://h', KEY, 'codex')
+        L.hub_accounts('https://h', KEY, 'codex')
     usage['i2'] = (200, CLAUDE_B)
     L._hub['at'] = 0
-    both, _, error = L.hub_accounts('http://h', KEY, 'claude')
+    both, _, error = L.hub_accounts('https://h', KEY, 'claude')
     assert len(both) == 2 and error is None
     usage['i1'] = usage['i2'] = (401, {})
     L._hub['at'] = 0
-    kept, _, error = L.hub_accounts('http://h', KEY, 'claude')
+    kept, _, error = L.hub_accounts('https://h', KEY, 'claude')
     assert [a.rows for a in kept] == [a.rows for a in both] and error == 'Anthropic answered 401 through the hub'
     kept[1].rows[0].resets_at = time.time() - 1
     L._hub['at'] = 0
-    kept, _, error = L.hub_accounts('http://h', KEY, 'claude')
+    kept, _, error = L.hub_accounts('https://h', KEY, 'claude')
     assert [a.rows for a in kept] == [both[0].rows] and error
 
 
-def test_only_a_far_http_hub_is_unprotected():
+def test_only_a_far_http_hub_is_unprotected(hub):
+    fake = hub({'i1': (200, CLAUDE_A), 'i2': (200, CLAUDE_B), 'i4': (200, CODEX)})
     assert L.hub_unprotected('http://hub.example:8317/management.html')
-    assert not any(L.hub_unprotected(u) for u in ('https://hub.example', 'http://localhost:8317', 'http://127.0.0.1:8317'))
+    assert L.hub_unprotected('http://192.168.1.5:8317')
+    assert not any(L.hub_unprotected(u) for u in (
+        'https://hub.example', 'http://localhost:8317', 'http://127.0.0.1:8317',
+        'http://[::1]:8317', 'http://my-hub.tail1234.ts.net:8317', 'http://100.64.0.1:8317', 'nope', None))
+    with pytest.raises(L.ProbeError, match='Use https://'):
+        L.hub_accounts('http://hub.example:8317', KEY, 'claude')
+    assert fake.sent == []
+    accounts, _, error = L.hub_accounts('http://my-hub.tail1234.ts.net:8317/management.html', KEY, 'claude')
+    assert len(accounts) == 2 and error is None
 
 
 def test_a_failed_forced_read_is_not_hidden_by_the_last_good_one(hub, monkeypatch):
     fake = hub({'i1': (200, CLAUDE_A), 'i2': (200, CLAUDE_B), 'i4': (200, CODEX)})
     clock = {'t': NOW}
     monkeypatch.setattr(L.time, 'time', lambda: clock['t'])
-    L.hub_accounts('http://h', KEY, 'claude')
+    L.hub_accounts('https://h', KEY, 'claude')
     fake.list_status = 500
     for step, lists in ((20, 2), (25, 2), (31, 3)):
         clock['t'] = NOW + step
         with pytest.raises(L.ProbeError, match='the hub answered 500'):
-            L.hub_accounts('http://h', KEY, 'claude', force=step == 20)
+            L.hub_accounts('https://h', KEY, 'claude', force=step == 20)
         assert sum(url.endswith('/auth-files') for _, url, _, _ in fake.sent) == lists
 
 
@@ -185,24 +205,24 @@ def test_a_wrong_key_is_not_tried_again_for_five_minutes(hub, monkeypatch):
     for step in (0, 60, 200):
         clock['t'] = NOW + step
         with pytest.raises(L.HubRefused, match='refused the management key') as e:
-            L.hub_accounts('http://h', KEY, 'claude')
+            L.hub_accounts('https://h', KEY, 'claude')
         assert KEY not in str(e.value)
     assert len(fake.sent) == 1
     with pytest.raises(L.HubRefused):
-        L.hub_accounts('http://h', KEY, 'codex', force=True)
+        L.hub_accounts('https://h', KEY, 'codex', force=True)
     assert len(fake.sent) == 2
 
 
 def test_hub_failures_say_so_without_the_key(hub, monkeypatch):
     hub({}, list_status=500)
     with pytest.raises(L.ProbeError, match='the hub answered 500'):
-        L.hub_accounts('http://h', KEY, 'claude')
+        L.hub_accounts('https://h', KEY, 'claude')
 
     def down(req, timeout):
         raise OSError(f'refused {req.headers}')
     monkeypatch.setattr(L, '_urlopen', down)
     with pytest.raises(L.ProbeError) as e:
-        L.hub_accounts('http://h2', KEY, 'claude')
+        L.hub_accounts('https://h2', KEY, 'claude')
     assert str(e.value) == 'the hub did not answer' and e.value.__cause__ is None
     with pytest.raises(L.ProbeError, match='address or key is missing'):
         L.hub_accounts('nope', KEY, 'claude')
@@ -305,6 +325,9 @@ def test_app_shows_hub_accounts_and_goes_back_without_a_hub(monkeypatch, tmp_pat
         app._hub_url.set('localhost:8317')
         app.save_hub()
         assert app.hub is None and app.hub_note.startswith('The address must start with')
+        app._hub_url.set('http://hub.example:8317')
+        app.save_hub()
+        assert app.hub is None and app.hub_note == L.HUB_HTTP_ERROR
         app._hub_url.set('http://localhost:8317')
         app.save_hub()
         assert app.hub is None and app.hub_note == "Paste the hub's management key"
