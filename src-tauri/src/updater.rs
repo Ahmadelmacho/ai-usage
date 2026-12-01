@@ -47,15 +47,26 @@ pub fn notify_update(tag: &str) {
          Set-ItemProperty -Path $reg -Name 'DisplayName' -Value 'AI Usage'; \
          Set-ItemProperty -Path $reg -Name 'IconUri' -Value '{icon_str}'; \
          Set-ItemProperty -Path $reg -Name 'IconBackgroundColor' -Value '0'; \
+         $nset = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\\' + $aumid; \
+         New-Item -Path $nset -Force | Out-Null; \
+         Set-ItemProperty -Path $nset -Name 'Enabled' -Value 1 -Type DWord; \
+         Set-ItemProperty -Path $nset -Name 'ShowInActionCenter' -Value 1 -Type DWord; \
          $proto = 'HKCU:\\Software\\Classes\\aiusage'; \
          New-Item -Path ($proto + '\\shell\\open\\command') -Force | Out-Null; \
          Set-ItemProperty -Path $proto -Name '(Default)' -Value 'URL:AI Usage'; \
          Set-ItemProperty -Path $proto -Name 'URL Protocol' -Value ''; \
          Set-ItemProperty -Path ($proto + '\\shell\\open\\command') -Name '(Default)' -Value ('\"' + '{exe_str}' + '\" \"%1\"'); \
+         $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'AI Usage.lnk'; \
+         if (Test-Path -LiteralPath $lnk) {{ \
+           try {{ \
+             Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; using System.Runtime.InteropServices.ComTypes; public static class AiuLnk {{ [ComImport, Guid(\"00021401-0000-0000-C000-000000000046\")] class SL {{}} [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid(\"886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99\")] interface IPS {{ int a(out uint c); int b(uint i, out PK k); int c(ref PK k, out PV v); int SetValue(ref PK k, ref PV v); int Commit(); }} [StructLayout(LayoutKind.Sequential, Pack=4)] struct PK {{ public Guid g; public uint p; }} [StructLayout(LayoutKind.Explicit)] struct PV {{ [FieldOffset(0)] public ushort vt; [FieldOffset(8)] public IntPtr s; }} public static void Set(string path, string id) {{ var l = new SL(); var pf = (IPersistFile)l; pf.Load(path, 2); var ps = (IPS)l; var k = new PK {{ g = new Guid(\"9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3\"), p = 5 }}; var v = new PV {{ vt = 31, s = Marshal.StringToCoTaskMemUni(id) }}; try {{ ps.SetValue(ref k, ref v); ps.Commit(); pf.Save(path, true); }} finally {{ Marshal.FreeCoTaskMem(v.s); }} }} }}' -ErrorAction SilentlyContinue; \
+             [AiuLnk]::Set($lnk, $aumid); \
+           }} catch {{}} \
+         }}; \
          [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; \
          [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null; \
          $x = New-Object Windows.Data.Xml.Dom.XmlDocument; \
-         $x.LoadXml(\"<toast activationType='protocol' launch='aiusage://open'><visual><binding template='ToastGeneric'><text>AI Usage {clean} is available</text><text>Click to open or update in one click.</text></binding></visual><actions><action content='Update now' activationType='protocol' arguments='aiusage://update'/></actions><audio silent='true'/></toast>\"); \
+         $x.LoadXml(\"<toast activationType='protocol' launch='aiusage://open'><visual><binding template='ToastGeneric'><text>AI Usage {clean} is available</text><text>Click Update now to install in one click.</text></binding></visual><actions><action content='Update now' activationType='protocol' arguments='aiusage://update'/><action content='Open' activationType='protocol' arguments='aiusage://open'/></actions><audio silent='true'/></toast>\"); \
          [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($aumid).Show([Windows.UI.Notifications.ToastNotification]::new($x))"
     );
     let _ = Command::new(&ps)

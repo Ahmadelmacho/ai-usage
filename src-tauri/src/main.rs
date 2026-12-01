@@ -1249,6 +1249,7 @@ fn main() {
     let Some(instance_guard) = win::InstanceGuard::acquire(!start_hidden, start_update) else {
         return;
     };
+    win::set_app_user_model_id("AIUsage.App");
     win::enable_dark_menus();
 
     let shared: Shared = Arc::new(Mutex::new(CoreState::new()));

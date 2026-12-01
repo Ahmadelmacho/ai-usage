@@ -165,6 +165,22 @@ pub fn enable_dark_menus() {
     }
 }
 
+/// Registers this process's AppUserModelID so Windows 10/11 routes toast notification clicks cleanly.
+pub fn set_app_user_model_id(aumid: &str) {
+    unsafe {
+        let dll = wide("shell32.dll");
+        let hmod: HMODULE = LoadLibraryW(dll.as_ptr());
+        if hmod.is_null() {
+            return;
+        }
+        if let Some(proc) = GetProcAddress(hmod, c"SetCurrentProcessExplicitAppUserModelID".as_ptr().cast()) {
+            let f: unsafe extern "system" fn(*const u16) -> i32 = std::mem::transmute(proc);
+            let id = wide(aumid);
+            let _ = f(id.as_ptr());
+        }
+    }
+}
+
 /// Exact Windows taskbar small-icon dimension (`SM_CXSMICON`), clamped to >= 16.
 pub fn tray_icon_size() -> u32 {
     let n = unsafe { GetSystemMetrics(SM_CXSMICON) };
