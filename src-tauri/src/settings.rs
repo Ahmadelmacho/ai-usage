@@ -108,7 +108,9 @@ pub fn load(path: &Path) -> Settings {
     let Ok(raw) = std::fs::read_to_string(path) else {
         return out;
     };
-    let Ok(map) = serde_json::from_str::<HashMap<String, serde_json::Value>>(&raw) else {
+    let Ok(map) =
+        serde_json::from_str::<HashMap<String, serde_json::Value>>(raw.trim_start_matches('\u{feff}'))
+    else {
         return out;
     };
     if let Some(t) = map.get("theme").and_then(|v| v.as_str())
