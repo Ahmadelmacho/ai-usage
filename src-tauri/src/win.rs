@@ -220,28 +220,36 @@ pub fn work_dir() -> std::path::PathBuf {
     dir
 }
 
-/// Single-instance Windows mutex + wake-up event (`Local\AIUsage.Instance` / `Local\AIUsage.Show`).
+/// Single-instance Windows mutex + wake-up events (`Local\AIUsage.Instance` / `.Show` / `.Update`).
 pub struct InstanceGuard {
     mutex: HANDLE,
-    event: HANDLE,
+    event_show: HANDLE,
+    event_update: HANDLE,
 }
 
 unsafe impl Send for InstanceGuard {}
 unsafe impl Sync for InstanceGuard {}
 
 impl InstanceGuard {
-    pub fn acquire(show_existing: bool) -> Option<Self> {
-        let ev_name = wide("Local\\AIUsage.Show");
+    pub fn acquire(show_existing: bool, update_existing: bool) -> Option<Self> {
+        let ev_show_name = wide("Local\\AIUsage.Show");
+        let ev_upd_name = wide("Local\\AIUsage.Update");
         let mx_name = wide("Local\\AIUsage.Instance");
         unsafe {
-            let ev = CreateEventW(ptr::null(), FALSE, FALSE, ev_name.as_ptr());
+            let ev_show = CreateEventW(ptr::null(), FALSE, FALSE, ev_show_name.as_ptr());
+            let ev_upd = CreateEventW(ptr::null(), FALSE, FALSE, ev_upd_name.as_ptr());
             let mx = CreateMutexW(ptr::null(), FALSE, mx_name.as_ptr());
             if GetLastError() == ERROR_ALREADY_EXISTS {
-                if show_existing && !ev.is_null() {
-                    SetEvent(ev);
+                if update_existing && !ev_upd.is_null() {
+                    SetEvent(ev_upd);
+                } else if show_existing && !ev_show.is_null() {
+                    SetEvent(ev_show);
                 }
-                if !ev.is_null() {
-                    CloseHandle(ev);
+                if !ev_show.is_null() {
+                    CloseHandle(ev_show);
+                }
+                if !ev_upd.is_null() {
+                    CloseHandle(ev_upd);
                 }
                 if !mx.is_null() {
                     CloseHandle(mx);
@@ -250,13 +258,14 @@ impl InstanceGuard {
             }
             Some(Self {
                 mutex: mx,
-                event: ev,
+                event_show: ev_show,
+                event_update: ev_upd,
             })
         }
     }
 
     pub fn spawn_wake_listener<F: Fn() + Send + 'static>(&self, on_wake: F) {
-        let ev = self.event as isize;
+        let ev = self.event_show as isize;
         if ev == 0 {
             return;
         }
@@ -266,13 +275,28 @@ impl InstanceGuard {
             }
         });
     }
+
+    pub fn spawn_update_listener<F: Fn() + Send + 'static>(&self, on_update: F) {
+        let ev = self.event_update as isize;
+        if ev == 0 {
+            return;
+        }
+        std::thread::spawn(move || unsafe {
+            while WaitForSingleObject(ev as HANDLE, INFINITE) == WAIT_OBJECT_0 {
+                on_update();
+            }
+        });
+    }
 }
 
 impl Drop for InstanceGuard {
     fn drop(&mut self) {
         unsafe {
-            if !self.event.is_null() {
-                CloseHandle(self.event);
+            if !self.event_show.is_null() {
+                CloseHandle(self.event_show);
+            }
+            if !self.event_update.is_null() {
+                CloseHandle(self.event_update);
             }
             if !self.mutex.is_null() {
                 CloseHandle(self.mutex);

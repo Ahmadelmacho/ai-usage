@@ -1856,6 +1856,7 @@
 
     document.getElementById('btnUpdClose').onclick = () => {
       document.getElementById('updateBackdrop').classList.remove('open');
+      invoke?.('dismiss_update_cmd');
     };
     document.getElementById('btnUpdRetry').onclick = () => {
       invoke?.('start_update_cmd');
@@ -1871,7 +1872,10 @@
       }
       if (invoke) {
         const initial = await invoke('get_payload');
-        if (initial) render(initial);
+        if (initial) {
+          render(initial);
+          if (initial.update_progress) renderUpdateProgress(initial.update_progress);
+        }
       }
     })();
   </script>

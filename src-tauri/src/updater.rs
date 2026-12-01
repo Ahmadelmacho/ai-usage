@@ -19,22 +19,44 @@ use crate::win::{CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_
 
 pub const REPO: &str = "Ahmadelmacho/ai-usage";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+const TOAST_ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
 
-/// Sends a silent, native Windows 10/11 toast notification when a new release is available.
-/// Uses Windows' built-in WinRT ToastNotificationManager with zero extra crate dependencies.
+/// Sends a silent, native Windows 10/11 toast notification branded as "AI Usage".
+/// Registers per-user HKCU AppUserModelId + `aiusage://` URI handler (no admin needed)
+/// so clicking the notification opens AI Usage and clicking "Update now" starts updating immediately.
 pub fn notify_update(tag: &str) {
     if parse_tag(tag).is_none() {
         return;
     }
     let clean = tag.trim();
+    let icon_path = crate::win::work_dir().join("toast-icon.png");
+    let _ = fs::write(&icon_path, TOAST_ICON_PNG);
+
+    let exe_path = std::env::current_exe()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let icon_str = icon_path.to_string_lossy().replace('\'', "''");
+    let exe_str = exe_path.replace('\'', "''");
+
     let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
     let ps = format!(r"{sys_root}\System32\WindowsPowerShell\v1.0\powershell.exe");
     let script = format!(
-        "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; \
+        "$aumid = 'AIUsage.App'; \
+         $reg = 'HKCU:\\Software\\Classes\\AppUserModelId\\' + $aumid; \
+         New-Item -Path $reg -Force | Out-Null; \
+         Set-ItemProperty -Path $reg -Name 'DisplayName' -Value 'AI Usage'; \
+         Set-ItemProperty -Path $reg -Name 'IconUri' -Value '{icon_str}'; \
+         Set-ItemProperty -Path $reg -Name 'IconBackgroundColor' -Value '0'; \
+         $proto = 'HKCU:\\Software\\Classes\\aiusage'; \
+         New-Item -Path ($proto + '\\shell\\open\\command') -Force | Out-Null; \
+         Set-ItemProperty -Path $proto -Name '(Default)' -Value 'URL:AI Usage'; \
+         Set-ItemProperty -Path $proto -Name 'URL Protocol' -Value ''; \
+         Set-ItemProperty -Path ($proto + '\\shell\\open\\command') -Name '(Default)' -Value ('\"' + '{exe_str}' + '\" \"%1\"'); \
+         [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; \
          [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null; \
          $x = New-Object Windows.Data.Xml.Dom.XmlDocument; \
-         $x.LoadXml(\"<toast><visual><binding template='ToastGeneric'><text>AI Usage {clean} is available</text><text>Open AI Usage or right-click a tray number to update in one click.</text></binding></visual><audio silent='true'/></toast>\"); \
-         [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}}\\WindowsPowerShell\\v1.0\\powershell.exe').Show([Windows.UI.Notifications.ToastNotification]::new($x))"
+         $x.LoadXml(\"<toast activationType='protocol' launch='aiusage://open'><visual><binding template='ToastGeneric'><text>AI Usage {clean} is available</text><text>Click to open or update in one click.</text></binding></visual><actions><action content='Update now' activationType='protocol' arguments='aiusage://update'/></actions><audio silent='true'/></toast>\"); \
+         [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($aumid).Show([Windows.UI.Notifications.ToastNotification]::new($x))"
     );
     let _ = Command::new(&ps)
         .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
@@ -221,61 +243,79 @@ where
         error: None,
     });
 
-    let client = Client::builder()
-        .timeout(Duration::from_secs(60))
-        .build()
-        .map_err(|_| "Could not start download client".to_string())?;
+    let meta = (|| -> Result<(Client, String, String, String, PathBuf), String> {
+        let client = Client::builder()
+            .timeout(Duration::from_secs(60))
+            .build()
+            .map_err(|_| "Could not start download client".to_string())?;
 
-    let rel_url = if let Some(t) = tag.filter(|t| parse_tag(t).is_some()) {
-        format!("{}/repos/{REPO}/releases/tags/{t}", api_base.trim_end_matches('/'))
-    } else {
-        format!("{}/repos/{REPO}/releases/latest", api_base.trim_end_matches('/'))
+        let rel_url = if let Some(t) = tag.filter(|t| parse_tag(t).is_some()) {
+            format!("{}/repos/{REPO}/releases/tags/{t}", api_base.trim_end_matches('/'))
+        } else {
+            format!("{}/repos/{REPO}/releases/latest", api_base.trim_end_matches('/'))
+        };
+
+        let rel: Value = client
+            .get(&rel_url)
+            .header("User-Agent", "ai-usage-updater")
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .map_err(|_| "Could not reach GitHub. Check your connection.".to_string())?
+            .error_for_status()
+            .map_err(|e| format!("GitHub returned HTTP {}", e.status().map(|s| s.as_u16()).unwrap_or(0)))?
+            .json()
+            .map_err(|_| "Could not read GitHub release details".to_string())?;
+
+        let tag_name = rel
+            .get("tag_name")
+            .and_then(Value::as_str)
+            .unwrap_or(&display_tag)
+            .to_string();
+
+        let asset = rel
+            .get("assets")
+            .and_then(Value::as_array)
+            .and_then(|arr| {
+                arr.iter()
+                    .find(|a| a.get("name").and_then(Value::as_str) == Some("AIUsage.zip"))
+            })
+            .ok_or_else(|| format!("Release {tag_name} has no AIUsage.zip"))?;
+
+        let digest = asset
+            .get("digest")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let want_sha = digest
+            .strip_prefix("sha256:")
+            .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+            .ok_or_else(|| format!("Release {tag_name} has no valid SHA-256 checksum"))?
+            .to_ascii_lowercase();
+
+        let dl_url = asset
+            .get("browser_download_url")
+            .and_then(Value::as_str)
+            .filter(|u| u.starts_with("https://") || u.starts_with("http://127.0.0.1:"))
+            .ok_or_else(|| "Invalid download URL in release".to_string())?
+            .to_string();
+
+        let tmp_dir = std::env::temp_dir().join(format!("AIUsage-upd-{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir_all(&tmp_dir).map_err(|_| "Could not create temp directory".to_string())?;
+        Ok((client, tag_name, want_sha, dl_url, tmp_dir))
+    })();
+
+    let (client, tag_name, want_sha, dl_url, tmp_dir) = match meta {
+        Ok(v) => v,
+        Err(e) => {
+            emit(UpdateProgress {
+                stage: "error".into(),
+                tag: display_tag,
+                percent: 0,
+                detail: String::new(),
+                error: Some(e.clone()),
+            });
+            return Err(e);
+        }
     };
-
-    let rel: Value = client
-        .get(&rel_url)
-        .header("User-Agent", "ai-usage-updater")
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .map_err(|_| "Could not reach GitHub. Check your connection.".to_string())?
-        .error_for_status()
-        .map_err(|e| format!("GitHub returned HTTP {}", e.status().map(|s| s.as_u16()).unwrap_or(0)))?
-        .json()
-        .map_err(|_| "Could not read GitHub release details".to_string())?;
-
-    let tag_name = rel
-        .get("tag_name")
-        .and_then(Value::as_str)
-        .unwrap_or(&display_tag)
-        .to_string();
-
-    let asset = rel
-        .get("assets")
-        .and_then(Value::as_array)
-        .and_then(|arr| {
-            arr.iter()
-                .find(|a| a.get("name").and_then(Value::as_str) == Some("AIUsage.zip"))
-        })
-        .ok_or_else(|| format!("Release {tag_name} has no AIUsage.zip"))?;
-
-    let digest = asset
-        .get("digest")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let want_sha = digest
-        .strip_prefix("sha256:")
-        .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
-        .ok_or_else(|| format!("Release {tag_name} has no valid SHA-256 checksum"))?
-        .to_ascii_lowercase();
-
-    let dl_url = asset
-        .get("browser_download_url")
-        .and_then(Value::as_str)
-        .filter(|u| u.starts_with("https://") || u.starts_with("http://127.0.0.1:"))
-        .ok_or_else(|| "Invalid download URL in release".to_string())?;
-
-    let tmp_dir = std::env::temp_dir().join(format!("AIUsage-upd-{}", uuid::Uuid::new_v4().simple()));
-    fs::create_dir_all(&tmp_dir).map_err(|_| "Could not create temp directory".to_string())?;
     let zip_path = tmp_dir.join("AIUsage.zip");
 
     let run = (|| -> Result<PathBuf, String> {
@@ -288,7 +328,7 @@ where
         });
 
         let mut resp = client
-            .get(dl_url)
+            .get(&dl_url)
             .header("User-Agent", "ai-usage-updater")
             .send()
             .map_err(|_| "Download failed. Check your connection.".to_string())?

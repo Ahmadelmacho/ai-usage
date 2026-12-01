@@ -35,7 +35,9 @@ use crate::providers::{
 use crate::session::ProbeErr;
 use crate::settings::{Settings, default_tray_color};
 use crate::tray_render::render_tray_icon;
-use crate::updater::{CheckError, VERSION, check_latest, notify_update, run_in_app_update};
+use crate::updater::{
+    CheckError, UpdateProgress, VERSION, check_latest, notify_update, run_in_app_update,
+};
 
 const REFRESH_SECS: f64 = 5.0;
 const MAX_BACKOFF_SECS: f64 = 300.0;
@@ -62,6 +64,7 @@ struct CoreState {
     update_tag: Option<String>,
     checking_update: bool,
     updating: bool,
+    update_progress: Option<UpdateProgress>,
     check_note: Option<String>,
     spending: Option<String>,
     reset_notes: HashMap<String, String>,
@@ -100,6 +103,7 @@ impl CoreState {
             update_tag: None,
             checking_update: false,
             updating: false,
+            update_progress: None,
             check_note: None,
             spending: None,
             reset_notes: HashMap::new(),
@@ -215,6 +219,7 @@ struct UiPayload {
     update_tag: Option<String>,
     check_label: String,
     checking_update: bool,
+    update_progress: Option<UpdateProgress>,
     providers: Vec<UiProvider>,
     settings: UiSettings,
     open_settings: bool,
@@ -425,6 +430,7 @@ fn build_payload(core: &CoreState) -> UiPayload {
         update_tag: core.update_tag.clone(),
         check_label: core.check_label(),
         checking_update: core.checking_update,
+        update_progress: core.update_progress.clone(),
         providers,
         settings: UiSettings {
             theme: core.prefs.theme.clone(),
@@ -1145,16 +1151,34 @@ fn start_in_app_update(app: &AppHandle, shared: &Shared) {
             return;
         }
         core.updating = true;
-        core.update_tag.clone()
+        let t = core.update_tag.clone();
+        core.update_progress = Some(UpdateProgress {
+            stage: "fetching".into(),
+            tag: t.clone().unwrap_or_else(|| "latest".into()),
+            percent: 5,
+            detail: "Checking release details…".into(),
+            error: None,
+        });
+        t
     };
 
     // Ensure the window is visible so the user sees the sleek in-app progress bar
     open_window(app, shared, false);
+    if let Some(prog) = {
+        let core = shared.lock().unwrap_or_else(|e| e.into_inner());
+        core.update_progress.clone()
+    } {
+        let _ = app.emit("update-progress", &prog);
+    }
 
     let app_c = app.clone();
     let shared_c = shared.clone();
     std::thread::spawn(move || {
         let res = run_in_app_update(tag.as_deref(), "https://api.github.com", |prog| {
+            {
+                let mut core = shared_c.lock().unwrap_or_else(|e| e.into_inner());
+                core.update_progress = Some(prog.clone());
+            }
             let _ = app_c.emit("update-progress", &prog);
         });
         if res.is_err() {
@@ -1167,6 +1191,14 @@ fn start_in_app_update(app: &AppHandle, shared: &Shared) {
 #[tauri::command]
 fn start_update_cmd(app: AppHandle, shared: State<Shared>) {
     start_in_app_update(&app, shared.inner());
+}
+
+#[tauri::command]
+fn dismiss_update_cmd(shared: State<Shared>) {
+    let mut core = shared.lock().unwrap_or_else(|e| e.into_inner());
+    if !core.updating {
+        core.update_progress = None;
+    }
 }
 
 #[tauri::command]
@@ -1211,7 +1243,10 @@ fn fit_window_height_cmd(app: AppHandle, shared: State<Shared>, content_height: 
 
 fn main() {
     let start_hidden = std::env::args().any(|a| a == "--hidden");
-    let Some(instance_guard) = win::InstanceGuard::acquire(!start_hidden) else {
+    let start_update = std::env::args()
+        .skip(1)
+        .any(|a| a.to_ascii_lowercase().starts_with("aiusage://update"));
+    let Some(instance_guard) = win::InstanceGuard::acquire(!start_hidden, start_update) else {
         return;
     };
     win::enable_dark_menus();
@@ -1219,6 +1254,7 @@ fn main() {
     let shared: Shared = Arc::new(Mutex::new(CoreState::new()));
     let shared_setup = shared.clone();
     let shared_wake = shared.clone();
+    let shared_upd_wake = shared.clone();
 
     let app = tauri::Builder::default()
         .manage(shared.clone())
@@ -1233,6 +1269,7 @@ fn main() {
             use_reset_cmd,
             check_updates_cmd,
             start_update_cmd,
+            dismiss_update_cmd,
             hide_window_cmd,
             set_zoom_cmd,
             fit_window_height_cmd
@@ -1240,10 +1277,14 @@ fn main() {
         .setup(move |app| {
             let handle = app.handle().clone();
 
-            // Wake-up listener for second instance launches
+            // Wake-up listeners for second instance launches & notification clicks
             let wake_handle = handle.clone();
             instance_guard.spawn_wake_listener(move || {
                 open_window(&wake_handle, &shared_wake, false);
+            });
+            let upd_wake_handle = handle.clone();
+            instance_guard.spawn_update_listener(move || {
+                start_in_app_update(&upd_wake_handle, &shared_upd_wake);
             });
             // Keep guard alive for process lifetime
             app.manage(instance_guard);
@@ -1291,7 +1332,9 @@ fn main() {
             // Initial tray paint from cached `last.json`
             emit_and_sync(&handle, &shared_setup, false);
 
-            if !start_hidden {
+            if start_update {
+                start_in_app_update(&handle, &shared_setup);
+            } else if !start_hidden {
                 open_window(&handle, &shared_setup, false);
             }
 
