@@ -25,7 +25,7 @@ See your remaining allowance next to the clock. Click a number to see when your 
 
 ## Install on Windows
 
-You'll need Windows 10 or 11 with WebView2. For local tracking, sign in to Claude Code or Codex with an account that has plan limits, or run Antigravity on your PC. One provider is enough.
+You'll need Windows 10 or 11 with [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/). For local tracking, sign in to Claude Code or Codex with an account that has plan limits, or run Antigravity on your PC. One provider is enough.
 
 Open PowerShell and run this command. It installs AI Usage for your Windows user and starts the app. You don't need administrator access.
 
@@ -99,7 +99,7 @@ AI Usage normally checks local limits every five seconds and hub accounts every 
 <summary><b>Privacy &amp; what it reads</b></summary>
 
 - Account email and plan details stay in memory. The window hides your email until you click to reveal it.
-- For Claude free resets, the app reads the sign-in token from `~/.claude/.credentials.json` (or the directory set by `CLAUDE_CONFIG_DIR`). It uses the token over HTTPS to check available resets and to redeem one when you confirm.
+- For Claude free resets, the app reads the sign-in token from `~/.claude/.credentials.json` (or the directory set by `CLAUDE_CONFIG_DIR`). It uses the token over HTTPS to check available resets and to redeem one when you confirm. The token goes only to `api.anthropic.com` and is never saved or logged.
 - AI Usage reads Claude account information and cached usage from `~/.claude.json`. It checks the modification time of the Codex sign-in file to detect account changes. For local Antigravity, it reads the running daemon's descriptor from `~/.gemini/antigravity/daemon`.
 - If you connect a hub, Windows encrypts its management key for your Windows login in `%LOCALAPPDATA%\AIUsage\settings.json`. The app sends the key only to the hub address you set. Plain HTTP is allowed for localhost and Tailscale addresses (`*.ts.net` or `100.64.0.0/10`). Other hosts require HTTPS.
 - The usage cache in `%LOCALAPPDATA%\AIUsage\last.json` holds the last readings and reset information. It excludes account emails and sign-in credentials.
