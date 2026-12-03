@@ -78,8 +78,7 @@ struct CoreState {
 }
 
 impl CoreState {
-    fn new() -> Self {
-        let data_dir = win::work_dir();
+    fn new(data_dir: PathBuf) -> Self {
         let cache_path = data_dir.join("last.json");
         let settings_path = data_dir.join("settings.json");
         let states = load_cache(&cache_path);
@@ -509,6 +508,14 @@ fn sync_trays(app: &AppHandle, core: &mut CoreState, rebuild_menus: bool) {
 }
 
 fn emit_and_sync(app: &AppHandle, shared: &Shared, rebuild_menus: bool) {
+    // Tauri's tray setters wait for the UI thread. A refresh worker holding
+    // CoreState here would deadlock with a tray click waiting for that lock.
+    let handle = app.clone();
+    let shared = shared.clone();
+    let _ = app.run_on_main_thread(move || sync_on_main_thread(&handle, &shared, rebuild_menus));
+}
+
+fn sync_on_main_thread(app: &AppHandle, shared: &Shared, rebuild_menus: bool) {
     let payload = {
         let mut core = shared.lock().unwrap_or_else(|e| e.into_inner());
         sync_trays(app, &mut core, rebuild_menus);
@@ -1252,7 +1259,7 @@ fn main() {
     win::set_app_user_model_id("AIUsage.App");
     win::enable_dark_menus();
 
-    let shared: Shared = Arc::new(Mutex::new(CoreState::new()));
+    let shared: Shared = Arc::new(Mutex::new(CoreState::new(win::work_dir())));
     let shared_setup = shared.clone();
     let shared_wake = shared.clone();
     let shared_upd_wake = shared.clone();
@@ -1418,4 +1425,35 @@ fn main() {
             api.prevent_exit();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn a_refresh_can_queue_tray_work_while_the_ui_owns_state() {
+        let app = tauri::Builder::default()
+            .any_thread()
+            .build(tauri::generate_context!())
+            .unwrap();
+        let empty_profile = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let shared = Arc::new(Mutex::new(CoreState::new(empty_profile)));
+        let handle = app.handle().clone();
+        let worker_state = shared.clone();
+        let (sent, received) = mpsc::channel();
+
+        // Model a tray click in progress. The UI can't service a native tray
+        // setter or release its state until this callback returns.
+        let ui_state = shared.lock().unwrap();
+        let worker = std::thread::spawn(move || {
+            emit_and_sync(&handle, &worker_state, false);
+            sent.send(()).unwrap();
+        });
+        let queued = received.recv_timeout(Duration::from_secs(3));
+        drop(ui_state);
+        worker.join().unwrap();
+        assert!(queued.is_ok(), "refresh waited on the busy UI thread");
+    }
 }

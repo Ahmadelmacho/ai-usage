@@ -1,6 +1,6 @@
 [package]
 name = "ai-usage"
-version = "2.0.1"
+version = "2.0.2"
 description = "Live Claude Code, Codex & Antigravity plan limits right next to your Windows clock."
 edition = "2024"
 
