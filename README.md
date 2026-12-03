@@ -2,57 +2,61 @@
 
 # AI Usage
 
-**Live Claude Code, Codex & Antigravity plan limits right next to your Windows clock.**
+**A Windows system tray app for tracking Claude Code, OpenAI Codex, and Google Antigravity usage limits.**
+
+See your remaining allowance next to the clock. Click a number to see when your limit resets.
 
 [![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=flat-square&logo=windows&logoColor=white)](#install)
-[![Built with Rust + Tauri v2](https://img.shields.io/badge/Rust-Tauri%20v2-d97757?style=flat-square&logo=rust&logoColor=white)](#build-from-source--uninstall)
+[![Built with Rust + Tauri v2](https://img.shields.io/badge/Rust-Tauri%20v2-d97757?style=flat-square&logo=rust&logoColor=white)](#build-from-source)
 [![Latest Release](https://img.shields.io/github/v/release/Ahmadelmacho/ai-usage?style=flat-square&color=d97757)](https://github.com/Ahmadelmacho/ai-usage/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-555?style=flat-square)](LICENSE)
 
 <br>
 
-<a href="https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/main/docs/screenshots/tray.png"><img src="docs/screenshots/tray.png" width="560" alt="Windows taskbar preview with Claude (94 orange), Codex (100 white), and optional Antigravity (96 purple) next to the clock"></a>
+<a href="https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/main/docs/screenshots/tray.png"><img src="docs/screenshots/tray.png" width="560" alt="Windows system tray showing 94% left for Claude Code, 100% for Codex, and 96% for Antigravity"></a>
 
 <br><br>
 
-<a href="https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/main/docs/screenshots/dark.png"><img src="docs/screenshots/dark.png" width="840" alt="Usage limits window in dark mode with annotated callouts for pace tracking, frosted hover cards, free resets, and optional Antigravity"></a>
+<a href="https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/main/docs/screenshots/dark.png"><img src="docs/screenshots/dark.png" width="840" alt="AI Usage in dark mode with plan limits, reset countdowns, and pace markers"></a>
 
 </div>
 
-## Install
+<a name="install"></a>
 
-Paste into PowerShell — no admin rights or runtime installs required:
+## Install on Windows
+
+You'll need Windows 10 or 11 with WebView2. For local tracking, sign in to Claude Code or Codex with an account that has plan limits, or run Antigravity on your PC. One provider is enough.
+
+Open PowerShell and run this command. It installs AI Usage for your Windows user and starts the app. You don't need administrator access.
 
 ```powershell
 irm https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/main/get.ps1 | iex
 ```
 
-Run the same command anytime to update — AI Usage also checks for updates quietly every 12 hours and shows a native Windows notification when a new release drops. Click **Update to vX.Y.Z** right inside the app for a seamless in-app download with live progress, SHA-256 verification against GitHub, silent restart, and automatic rollback if anything fails.
-
-**Needs:** Windows 10 or 11 (uses the built-in WebView2 runtime), plus a signed-in **Claude Code**, **Codex**, or **Antigravity** subscription (API-key logins don't have plan limits).
+To update, run the same command again or click **Update to vX.Y.Z** when it appears in the app. AI Usage checks GitHub for new releases every 12 hours and verifies the download before installing it.
 
 ---
 
-## Highlights
+<a name="highlights"></a>
 
-- **Fast, lightweight Rust + Tauri v2 native app** — Single ~7 MB `.exe` with smooth spring animations, crisp HiDPI rendering, and tiny idle memory in the tray (automatically releases WebView2 when closed to tray).
-- **Taskbar numbers at a glance** — **Orange** for Claude, **white** for Codex, **purple** for Antigravity (5-hour % left, or weekly when a plan has no 5-hour window). Turns **amber** at 25% and **red** at 10%.
-- **Custom colors & zoom** — Built-in dark/light HSV color picker themes both your taskbar numbers and GUI bars live. Supports **Dark**, **Light**, and **Match Windows** themes, plus `Ctrl +` / `Ctrl -` / `Ctrl 0` (or `Ctrl + Scroll`) zoom.
-- **Zero tokens spent** — Reads limits directly from your local logins. No prompts, no model calls, updates every 5 seconds.
-- **Frosted hover cards & pace tracking** — Hover or click any bar for reset countdown, even-pace marker, plan, and blurred email (click to reveal).
-- **One-click free resets** — Shows banked Claude and Codex free resets on each bar and lets you redeem them (with confirmation).
-- **Zero clutter for what you don't use** — Missing CLIs get no tray number, and **Antigravity stays completely hidden** (no tray icon, no window section, no Settings row) unless you have it.
-- **Optional multi-account hub** — Connect a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) hub to see side-by-side bars per account and the pooled average.
+## What do the tray numbers mean?
+
+Each number is the percentage of a plan limit you have left. An orange **94** means you have 94% of your Claude Code allowance left for the displayed window. Codex is white and Antigravity is purple by default. The numbers turn amber at 25% remaining and red at 10%.
+
+- **Check your reset time.** Click a tray number to open the usage window. Claude shows the five-hour limit in the tray when available and uses the weekly limit otherwise. The window shows the other limits your provider reports.
+- **See if you're on pace.** The marker on each timed bar shows where you'd be if you spread your usage evenly until reset. Hover over a bar for the countdown and account details.
+- **Use a free reset.** If your local Claude or Codex account has a reset credit, you can redeem it from the bar. The app asks you to confirm first.
+- **Make the numbers easier to read.** Pick a color for each provider, choose a light or dark theme, or match Windows. Hold `Ctrl` and scroll to zoom the window.
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <a href="https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/main/docs/screenshots/light.png"><img src="docs/screenshots/light.png" width="420" alt="Light mode and Match Windows theme"></a><br>
+      <a href="https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/main/docs/screenshots/light.png"><img src="docs/screenshots/light.png" width="420" alt="Usage window showing plan limits in the light theme"></a><br>
       <sub><b>Light mode &amp; Match Windows</b></sub>
     </td>
     <td align="center" width="50%">
-      <a href="https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/main/docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" width="420" alt="Theme-matched inline HSV color picker styling both tray numbers and GUI bars"></a><br>
-      <sub><b>Theme-matched HSV color picker</b></sub>
+      <a href="https://raw.githubusercontent.com/Ahmadelmacho/ai-usage/main/docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" width="420" alt="Settings with a color picker for the tray numbers and usage bars"></a><br>
+      <sub><b>Custom tray and bar colors</b></sub>
     </td>
   </tr>
   <tr>
@@ -65,61 +69,78 @@ Run the same command anytime to update — AI Usage also checks for updates quie
 
 ---
 
-## Multi-account hub (optional)
+<a name="multi-account-hub-optional"></a>
 
-Running [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) with multiple Claude, Codex, or Antigravity accounts?
+## Can I track multiple accounts?
 
-1. Open **Settings** (gear icon in the window, or right-click a tray number → **Settings…**).
-2. Under **Hub (optional)**, enter your hub URL (e.g. `http://localhost:8317`) and management key.
-3. Click **Save**.
+Yes. Connect a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) hub to see each account's limit side by side. The tray shows the average for that provider.
 
-Each limit shows one bar per account side by side, with the pooled average as the big number and tray number. Providers with no hub account fall back to your local PC login automatically.
+1. Right-click a tray number and choose **Settings**.
+2. Under **Hub (optional)**, enter the hub address (for example, `http://localhost:8317`) and its management key.
+3. Click **Save**. If the hub has no account for a provider, AI Usage checks your local login for that provider.
+
+## Common questions
+
+### Does checking my usage spend tokens?
+
+No. AI Usage reads the limits your provider reports. Checking how much you have left sends no prompts and uses no model tokens.
+
+### Can I track API spending with AI Usage?
+
+No. AI Usage shows how much of your plan you have left. For API token counts and charges, check your provider's billing dashboard.
+
+### How often do the numbers refresh?
+
+AI Usage normally checks local limits every five seconds and hub accounts every five minutes. To check sooner, right-click a tray number and choose **Refresh**.
 
 ---
 
 <details>
 <summary><b>Privacy &amp; what it reads</b></summary>
 
-- **Zero prompts / zero token spend.** Email and plan stay in memory only — never saved, logged, or sent anywhere.
-- **Claude free resets:** reads `claudeAiOauth.accessToken` from `~/.claude/.credentials.json` (or `CLAUDE_CONFIG_DIR`) only for the two Anthropic reset calls, over HTTPS with Windows native TLS certificate verification and no redirects. Never saved, logged, or refreshed.
-- **Local state:** reads account ID, org ID, and cached utilization from `~/.claude.json`, file mtime only from `~/.codex/auth.json`, and (if running) the local Antigravity daemon descriptor in `~/.gemini/antigravity/daemon`.
-- **Hub key:** stored encrypted with Windows DPAPI in `%LOCALAPPDATA%\AIUsage\settings.json` (locked to your Windows login) and sent only to the hub URL you configure. Plain `http://` is restricted to `localhost` and Tailscale (`*.ts.net` / `100.64.0.0/10`); all other hosts require `https://`.
-- **Cache:** kept locally in `%LOCALAPPDATA%\AIUsage\last.json` (usage numbers & reset timestamps only — never emails or credentials).
+- Account email and plan details stay in memory. The window hides your email until you click to reveal it.
+- For Claude free resets, the app reads the sign-in token from `~/.claude/.credentials.json` (or the directory set by `CLAUDE_CONFIG_DIR`). It uses the token over HTTPS to check available resets and to redeem one when you confirm.
+- AI Usage reads Claude account information and cached usage from `~/.claude.json`. It checks the modification time of the Codex sign-in file to detect account changes. For local Antigravity, it reads the running daemon's descriptor from `~/.gemini/antigravity/daemon`.
+- If you connect a hub, Windows encrypts its management key for your Windows login in `%LOCALAPPDATA%\AIUsage\settings.json`. The app sends the key only to the hub address you set. Plain HTTP is allowed for localhost and Tailscale addresses (`*.ts.net` or `100.64.0.0/10`). Other hosts require HTTPS.
+- The usage cache in `%LOCALAPPDATA%\AIUsage\last.json` holds the last readings and reset information. It excludes account emails and sign-in credentials.
 
 </details>
 
 <details>
 <summary><b>How it works under the hood</b></summary>
 
-Uses the same local probing approach as [T3 Code](https://github.com/pingdotgg/t3code) (MIT), running persistent child CLIs inside Windows Kill-On-Close Job Objects so nothing outlives the app:
+AI Usage is a native Windows app built with Rust and Tauri v2. Like [T3 Code](https://github.com/pingdotgg/t3code), it keeps CLI sessions open to read usage. Windows closes the child processes when AI Usage exits.
 
-- **Claude Code:** persistent `claude -p --input-format stream-json` session with `get_usage` control requests (plugins & auto-updates disabled; restarted every 30 min or on login switch). Free resets use `GET /api/oauth/usage?cedar_ember=1` and `POST /api/organizations/<org>/reset_rate_limits`.
-- **Codex:** persistent `codex app-server` session calling `account/rateLimits/read`, `account/read`, and `account/rateLimitResetCredit/consume`.
-- **Antigravity (optional):** queries a running local Antigravity daemon (`RetrieveUserQuotaSummary` & `GetUserStatus` over loopback) or your CLIProxyAPI hub (`v1internal:retrieveUserQuotaSummary` & `v1internal:loadCodeAssist`).
-- **Hub:** lists accounts via `GET <hub>/v0/management/auth-files` and fetches usage in parallel through `POST <hub>/v0/management/api-call` every 5 minutes (or immediately on Refresh).
+- **Claude Code** reads plan limits with `get_usage` in a `claude -p --input-format stream-json` session. Free resets use Anthropic's usage and reset endpoints.
+- **Codex** uses `codex app-server` and its `account/rateLimits/read`, `account/read`, and `account/rateLimitResetCredit/consume` methods.
+- **Antigravity** reads quota and account details from the local daemon over loopback, or through the optional hub. Antigravity stays hidden if you don't use it.
+- **CLIProxyAPI** lists accounts through `GET /v0/management/auth-files` and reads their usage in parallel through `POST /v0/management/api-call`.
 
 </details>
+
+<a name="build-from-source--uninstall"></a>
+<a name="build-from-source"></a>
 
 <details>
 <summary><b>Build from source &amp; uninstall</b></summary>
 
-**Build (Rust MSVC toolchain on Windows 10/11):**
+On Windows 10 or 11, use the Rust MSVC toolchain to build the app.
 
 ```powershell
 .\build.ps1                   # builds dist\AIUsage\AIUsage.exe (~7 MB standalone)
 .\pack.ps1                    # builds dist\AIUsage.zip ready to share or release
-cd src-tauri; cargo test      # runs Rust unit & loopback integration tests
+cargo test --manifest-path src-tauri/Cargo.toml  # runs the Rust tests
 ```
 
-To regenerate the README screenshots from synthetic data (requires Chrome or Edge + Pillow):
+To regenerate the screenshots with sample data, use Chrome or Edge and install Pillow.
 
 ```powershell
 .\.venv\Scripts\python.exe docs\screenshots\make.py
 ```
 
-**Uninstall:**
+**Uninstall**
 
-1. Right-click a tray number → **Close**.
+1. Right-click a tray number and select **Close**.
 2. Delete `AI Usage.lnk` from Start Menu (`shell:programs`) and Startup (`shell:startup`).
 3. Delete `%LOCALAPPDATA%\Programs\AIUsage` and `%LOCALAPPDATA%\AIUsage`.
 
