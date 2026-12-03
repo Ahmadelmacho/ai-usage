@@ -130,22 +130,22 @@ def make_payload(is_light=False, include_antigravity=True, hub=False, custom_col
                     {
                         'key': 'five_hour', 'label': 'Session', 'left_pct': 90, 'pace': None,
                         'bars': [
-                            {'left_pct': 92, 'left_exact': 92, 'has_reset': True, 'pace_frac': 0.84, 'countdown': '4h 12m', 'banked': 0,
+                            {'left_pct': 92, 'left_exact': 92, 'has_reset': True, 'pace_frac': 0.84, 'countdown': '4h 12m', 'banked': 0, 'initials': 'AE',
                              'card': {'prov': 'claude', 'name': 'Claude', 'email': 'a@example.com', 'scrambled_email': 'x@k4m1n2p.qwe', 'plan': 'Claude Max Subscription', 'host': 'localhost:8317', 'rows': [], 'credits': [], 'busy': False}},
-                            {'left_pct': 78, 'left_exact': 78, 'has_reset': True, 'pace_frac': 0.55, 'countdown': '2h 45m', 'banked': 0,
+                            {'left_pct': 78, 'left_exact': 78, 'has_reset': True, 'pace_frac': 0.55, 'countdown': '2h 45m', 'banked': 0, 'initials': 'BE',
                              'card': {'prov': 'claude', 'name': 'Claude', 'email': 'b@example.com', 'scrambled_email': 'y@k4m1n2p.qwe', 'plan': 'Claude Max Subscription', 'host': 'localhost:8317', 'rows': [], 'credits': [], 'busy': False}},
-                            {'left_pct': 100, 'left_exact': 100, 'has_reset': True, 'pace_frac': 0.96, 'countdown': '4h 58m', 'banked': 0,
+                            {'left_pct': 100, 'left_exact': 100, 'has_reset': True, 'pace_frac': 0.96, 'countdown': '4h 58m', 'banked': 0, 'initials': 'CE',
                              'card': {'prov': 'claude', 'name': 'Claude', 'email': 'c@example.com', 'scrambled_email': 'z@k4m1n2p.qwe', 'plan': 'Claude Max Subscription', 'host': 'localhost:8317', 'rows': [], 'credits': [], 'busy': False}},
                         ],
                     },
                     {
                         'key': 'seven_day', 'label': 'Weekly', 'left_pct': 61, 'pace': None,
                         'bars': [
-                            {'left_pct': 36, 'left_exact': 36, 'has_reset': True, 'pace_frac': 0.48, 'countdown': '3d 9h', 'banked': 0,
+                            {'left_pct': 36, 'left_exact': 36, 'has_reset': True, 'pace_frac': 0.48, 'countdown': '3d 9h', 'banked': 0, 'initials': 'AE',
                              'card': {'prov': 'claude', 'name': 'Claude', 'email': 'a@example.com', 'scrambled_email': 'x@k4m1n2p.qwe', 'plan': 'Claude Max Subscription', 'host': 'localhost:8317', 'rows': [], 'credits': [], 'busy': False}},
-                            {'left_pct': 82, 'left_exact': 82, 'has_reset': True, 'pace_frac': 0.80, 'countdown': '5d 14h', 'banked': 0,
+                            {'left_pct': 82, 'left_exact': 82, 'has_reset': True, 'pace_frac': 0.80, 'countdown': '5d 14h', 'banked': 0, 'initials': 'BE',
                              'card': {'prov': 'claude', 'name': 'Claude', 'email': 'b@example.com', 'scrambled_email': 'y@k4m1n2p.qwe', 'plan': 'Claude Max Subscription', 'host': 'localhost:8317', 'rows': [], 'credits': [], 'busy': False}},
-                            {'left_pct': 65, 'left_exact': 65, 'has_reset': True, 'pace_frac': 0.58, 'countdown': '4d 2h', 'banked': 0,
+                            {'left_pct': 65, 'left_exact': 65, 'has_reset': True, 'pace_frac': 0.58, 'countdown': '4d 2h', 'banked': 0, 'initials': 'CE',
                              'card': {'prov': 'claude', 'name': 'Claude', 'email': 'c@example.com', 'scrambled_email': 'z@k4m1n2p.qwe', 'plan': 'Claude Max Subscription', 'host': 'localhost:8317', 'rows': [], 'credits': [], 'busy': False}},
                         ],
                     },
@@ -159,18 +159,18 @@ def make_payload(is_light=False, include_antigravity=True, hub=False, custom_col
                     {
                         'key': 'codex:300', 'label': 'Session', 'left_pct': 98, 'pace': None,
                         'bars': [
-                            {'left_pct': 95, 'left_exact': 95, 'has_reset': True, 'pace_frac': 0.90, 'countdown': '4h 30m', 'banked': 0,
+                            {'left_pct': 95, 'left_exact': 95, 'has_reset': True, 'pace_frac': 0.90, 'countdown': '4h 30m', 'banked': 0, 'initials': 'C1',
                              'card': {'prov': 'codex', 'name': 'Codex', 'email': 'c1@example.com', 'scrambled_email': 'k2@m4p1n8q.rty', 'plan': 'ChatGPT Pro 200 Subscription', 'host': 'localhost:8317', 'rows': [], 'credits': [], 'busy': False}},
-                            {'left_pct': 100, 'left_exact': 100, 'has_reset': True, 'pace_frac': 0.98, 'countdown': '4h 55m', 'banked': 0,
+                            {'left_pct': 100, 'left_exact': 100, 'has_reset': True, 'pace_frac': 0.98, 'countdown': '4h 55m', 'banked': 0, 'initials': 'C2',
                              'card': {'prov': 'codex', 'name': 'Codex', 'email': 'c2@example.com', 'scrambled_email': 'p7@m4p1n8q.rty', 'plan': 'ChatGPT Pro 200 Subscription', 'host': 'localhost:8317', 'rows': [], 'credits': [], 'busy': False}},
                         ],
                     },
                     {
                         'key': 'codex:10080', 'label': 'Weekly', 'left_pct': 73, 'pace': None,
                         'bars': [
-                            {'left_pct': 60, 'left_exact': 60, 'has_reset': True, 'pace_frac': 0.33, 'countdown': '2d 8h', 'banked': 0,
+                            {'left_pct': 60, 'left_exact': 60, 'has_reset': True, 'pace_frac': 0.33, 'countdown': '2d 8h', 'banked': 0, 'initials': 'C1',
                              'card': {'prov': 'codex', 'name': 'Codex', 'email': 'c1@example.com', 'scrambled_email': 'k2@m4p1n8q.rty', 'plan': 'ChatGPT Pro 200 Subscription', 'host': 'localhost:8317', 'rows': [], 'credits': [], 'busy': False}},
-                            {'left_pct': 86, 'left_exact': 86, 'has_reset': True, 'pace_frac': 0.78, 'countdown': '5d 11h', 'banked': 0,
+                            {'left_pct': 86, 'left_exact': 86, 'has_reset': True, 'pace_frac': 0.78, 'countdown': '5d 11h', 'banked': 0, 'initials': 'C2',
                              'card': {'prov': 'codex', 'name': 'Codex', 'email': 'c2@example.com', 'scrambled_email': 'p7@m4p1n8q.rty', 'plan': 'ChatGPT Pro 200 Subscription', 'host': 'localhost:8317', 'rows': [], 'credits': [], 'busy': False}},
                         ],
                     },

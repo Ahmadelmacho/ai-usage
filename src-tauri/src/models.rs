@@ -1,6 +1,6 @@
 //! Core domain types, formatting, pace math, pooling, tooltips, FNV email scrambling, and `last.json` cache.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use chrono::{DateTime, Local, TimeZone, Timelike};
@@ -429,6 +429,50 @@ pub fn scramble(s: &str) -> String {
     out
 }
 
+pub fn initials(label: &str) -> Option<String> {
+    let (name, domain) = label.rsplit_once('@').unwrap_or((label, ""));
+    let mut letters = name.chars().filter(|c| c.is_alphanumeric());
+    let first = letters.next()?;
+    let second = domain.chars().find(|c| c.is_alphanumeric()).or_else(|| letters.next());
+    Some(
+        std::iter::once(first)
+            .chain(second)
+            .filter_map(|c| c.to_uppercase().next())
+            .collect(),
+    )
+}
+
+pub fn badges(accounts: &[Account]) -> Vec<String> {
+    let raw: Vec<Option<String>> = accounts
+        .iter()
+        .map(|a| a.who.as_ref()?.email.as_deref().and_then(initials))
+        .collect();
+    let mut count: HashMap<&str, u32> = HashMap::new();
+    for r in raw.iter().flatten() {
+        *count.entry(r).or_default() += 1;
+    }
+    let mut out: Vec<String> = raw
+        .iter()
+        .map(|r| r.clone().filter(|s| count[s.as_str()] == 1).unwrap_or_default())
+        .collect();
+    let mut used: HashSet<String> = out.iter().filter(|s| !s.is_empty()).cloned().collect();
+    let mut shared: Vec<usize> = (0..out.len()).filter(|&i| out[i].is_empty()).collect();
+    shared.sort_by(|&a, &b| accounts[a].id.cmp(&accounts[b].id));
+    let mut next: HashMap<String, u32> = HashMap::new();
+    for i in shared {
+        let letter: String = raw[i].iter().flat_map(|s| s.chars().next()).collect();
+        let n = next.entry(letter.clone()).or_insert(0);
+        out[i] = loop {
+            *n += 1;
+            let badge = format!("{letter}{n}");
+            if used.insert(badge.clone()) {
+                break badge;
+            }
+        };
+    }
+    out
+}
+
 /// Pool multiple hub accounts into averaged rows (exact match of `limits.py:pool`).
 pub fn pool(accounts: &[Account], now: f64) -> Vec<Row> {
     let mut order: Vec<String> = Vec::new();
@@ -500,6 +544,69 @@ mod tests {
         assert_eq!(s.chars().nth(13), Some('.'));
         assert_eq!(s, scramble("ahmad@example.com"));
         assert_ne!(s, "ahmad@example.com");
+    }
+
+    #[test]
+    fn badges_take_name_and_domain_letters_and_number_duplicates() {
+        assert_eq!(initials("hana@example.com").as_deref(), Some("HE"));
+        assert_eq!(initials("omar@work.example").as_deref(), Some("OW"));
+        assert_eq!(initials("  .élan@_x.io").as_deref(), Some("ÉX"));
+        assert_eq!(initials("\"amy@home\"@example.com").as_deref(), Some("AE"));
+        assert_eq!(initials("ß@ﬁ.com").as_deref(), Some("SF"));
+        assert_eq!(initials("team-label").as_deref(), Some("TE"));
+        assert_eq!(initials("q").as_deref(), Some("Q"));
+        assert_eq!(initials("@example.com"), None);
+        assert_eq!(initials(""), None);
+
+        let acc = |id: &str, email: Option<&str>| Account {
+            rows: vec![],
+            who: Some(Who {
+                email: email.map(Into::into),
+                plan: Some("Claude Max Subscription".into()),
+            }),
+            id: Some(id.into()),
+        };
+        let got = badges(&[
+            acc("1", Some("amy@mail.example")),
+            acc("2", Some("hana@mail.example")),
+            acc("3", Some("ali@mail.example")),
+            acc("4", None),
+            acc("5", Some("amy@work.example")),
+            acc("6", Some("")),
+        ]);
+        assert_eq!(got, ["A1", "HM", "A2", "1", "AW", "2"]);
+
+        let two_groups = badges(&[
+            acc("1", Some("amy@mail.example")),
+            acc("2", Some("ali@mail.example")),
+            acc("3", Some("ava@example.com")),
+            acc("4", Some("ann@example.com")),
+        ]);
+        assert_eq!(two_groups, ["A1", "A2", "A3", "A4"]);
+
+        let taken = badges(&[
+            acc("1", Some("amy@mail.example")),
+            acc("2", Some("ali@mail.example")),
+            acc("3", Some("adam@1.example")),
+            acc("4", Some("1")),
+            acc("5", None),
+        ]);
+        assert_eq!(taken, ["A2", "A3", "A1", "1", "2"]);
+
+        let reordered = badges(&[
+            acc("3", Some("ali@mail.example")),
+            acc("2", Some("hana@mail.example")),
+            acc("1", Some("amy@mail.example")),
+        ]);
+        assert_eq!(reordered, ["A2", "HM", "A1"]);
+
+        let no_who = Account {
+            rows: vec![],
+            who: None,
+            id: None,
+        };
+        assert_eq!(badges(&[no_who.clone(), no_who]), ["1", "2"]);
+        assert!(badges(&[]).is_empty());
     }
 
     #[test]

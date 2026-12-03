@@ -345,15 +345,49 @@
       height: 32px;
       border-radius: 7px;
       overflow: hidden;
-      background-color: var(--track);
+      display: flex;
       cursor: pointer;
+      container: bar / inline-size;
+    }
+
+    .bar-who {
+      flex: 0 0 auto;
+      min-width: 30px;
+      padding: 0 7px;
+      margin-right: 2px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bar-hatch);
+      color: var(--text);
+      font-size: 10.5px;
+      font-weight: 650;
+      letter-spacing: 0.05em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bar-body {
+      position: relative;
+      flex: 1 1 0;
+      min-width: 0;
+      overflow: hidden;
+      background-color: var(--track);
+      container: bar-body / inline-size;
+    }
+
+    @container bar (max-width: 63px) {
+      .bar-track .bar-who { display: none; }
+    }
+
+    @container bar-body (max-width: 79px) {
+      .bar-body .bar-chip { display: none; }
     }
 
     .bar-track.prov-claude { --bar-fill: var(--fill-claude); --bar-hatch: var(--hatch-claude); }
     .bar-track.prov-codex { --bar-fill: var(--fill-codex); --bar-hatch: var(--hatch-codex); }
     .bar-track.prov-antigravity { --bar-fill: var(--fill-antigravity); --bar-hatch: var(--hatch-antigravity); }
 
-    .bar-track.hatched {
+    .bar-track.hatched .bar-body {
       background-image: repeating-linear-gradient(
         -45deg,
         transparent 0px,
@@ -1285,9 +1319,12 @@
               return `
                 <div class="bar-track prov-${esc(prov.id)} ${bar.has_reset ? 'hatched' : ''}"
                      data-bar-key="${esc(barKey)}">
-                  <div class="bar-fill" data-width="${bar.left_exact.toFixed(2)}"></div>
-                  ${paceHtml}
-                  ${chipInner ? `<div class="bar-chip">${chipInner}</div>` : ''}
+                  ${bar.initials ? `<span class="bar-who">${esc(bar.initials)}</span>` : ''}
+                  <div class="bar-body">
+                    <div class="bar-fill" data-width="${bar.left_exact.toFixed(2)}"></div>
+                    ${paceHtml}
+                    ${chipInner ? `<div class="bar-chip">${chipInner}</div>` : ''}
+                  </div>
                 </div>
               `;
             }).join('');

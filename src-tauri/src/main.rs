@@ -23,7 +23,8 @@ use tauri::{
 };
 
 use crate::models::{
-    Account, PROVIDERS, ProviderState, Reset, Row, Who, clock, countdown, display_name, full_name,
+    Account, PROVIDERS, ProviderState, Reset, Row, Who, badges, clock, countdown, display_name,
+    full_name,
     left_pct, level, load_cache, numbers_time, pace, pool, save_cache, scramble, span,
     time_left_frac, tooltip, tray_row, used_now, vendor_name, when, without_one,
 };
@@ -174,6 +175,7 @@ struct UiBar {
     pace_frac: Option<f64>,
     countdown: Option<String>,
     banked: u32,
+    initials: Option<String>,
     card: UiCard,
 }
 
@@ -342,6 +344,11 @@ fn build_payload(core: &CoreState) -> UiPayload {
 
         let banked: u32 = st.resets.iter().map(|r| r.count).sum();
         let spending_this = core.spending.as_deref() == Some(p);
+        let who = if st.accounts.len() > 1 {
+            badges(&st.accounts)
+        } else {
+            Vec::new()
+        };
 
         let rows = st
             .rows
@@ -351,7 +358,8 @@ fn build_payload(core: &CoreState) -> UiPayload {
                     let h = hub_host.as_deref().unwrap_or(&core.host);
                     st.accounts
                         .iter()
-                        .filter_map(|acc| {
+                        .enumerate()
+                        .filter_map(|(i, acc)| {
                             let own = acc.rows.iter().find(|r| r.key == row.key)?;
                             let left_exact = (100.0 - used_now(own, now)).clamp(0.0, 100.0);
                             Some(UiBar {
@@ -361,6 +369,7 @@ fn build_payload(core: &CoreState) -> UiPayload {
                                 pace_frac: time_left_frac(own, now),
                                 countdown: countdown(own, now),
                                 banked: 0,
+                                initials: who.get(i).cloned(),
                                 card: build_card(p, own, acc.who.as_ref(), &[], now, h, false),
                             })
                         })
@@ -374,6 +383,7 @@ fn build_payload(core: &CoreState) -> UiPayload {
                         pace_frac: time_left_frac(row, now),
                         countdown: countdown(row, now),
                         banked,
+                        initials: None,
                         card: build_card(
                             p,
                             row,
@@ -1431,6 +1441,54 @@ fn main() {
 mod tests {
     use super::*;
     use std::sync::mpsc;
+
+    #[test]
+    fn hub_bars_carry_badges_only_for_two_or_more_accounts() {
+        let mut core = CoreState::new(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+        let acc = |email: &str, keys: &[&str]| Account {
+            rows: keys
+                .iter()
+                .map(|k| Row {
+                    key: (*k).into(),
+                    label: (*k).into(),
+                    used: 10.0,
+                    resets_at: None,
+                    window_mins: Some(300),
+                })
+                .collect(),
+            who: Some(Who {
+                email: Some(email.into()),
+                plan: None,
+            }),
+            id: None,
+        };
+        let shown = |core: &CoreState| -> Vec<Vec<Option<String>>> {
+            build_payload(core).providers[0]
+                .rows
+                .iter()
+                .map(|r| r.bars.iter().map(|b| b.initials.clone()).collect())
+                .collect()
+        };
+        let accounts = vec![
+            acc("hana@example.com", &["seven_day"]),
+            acc("omar@work.example", &["five_hour", "seven_day"]),
+        ];
+        let st = core.states.get_mut("claude").unwrap();
+        st.rows = pool(&accounts, 0.0);
+        st.accounts = accounts;
+        assert_eq!(
+            shown(&core),
+            [
+                vec![Some("HE".to_string()), Some("OW".to_string())],
+                vec![Some("OW".to_string())]
+            ]
+        );
+
+        let st = core.states.get_mut("claude").unwrap();
+        st.accounts.truncate(1);
+        st.rows = pool(&st.accounts, 0.0);
+        assert_eq!(shown(&core), [vec![None]]);
+    }
 
     #[test]
     fn a_refresh_can_queue_tray_work_while_the_ui_owns_state() {

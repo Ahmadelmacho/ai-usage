@@ -73,7 +73,7 @@ Each number is the percentage of a plan limit you have left. An orange **94** me
 
 ## Can I track multiple accounts?
 
-Yes. Connect a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) hub to see each account's limit side by side. The tray shows the average for that provider.
+Yes. Connect a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) hub to see each account's limit side by side. Each bar starts with the account's initials. The tray shows the average for that provider.
 
 1. Right-click a tray number and choose **Settings**.
 2. Under **Hub (optional)**, enter the hub address (for example, `http://localhost:8317`) and its management key.
@@ -98,7 +98,7 @@ AI Usage normally checks local limits every five seconds and hub accounts every 
 <details>
 <summary><b>Privacy &amp; what it reads</b></summary>
 
-- Account email and plan details stay in memory. The window hides your email until you click to reveal it.
+- Account email and plan details stay in memory. The window hides your email until you click to reveal it. When a hub has two or more accounts for one provider, each bar shows a short badge from that account's email: the first character of the name and the first of the domain. Accounts that would share a badge get a letter and a number.
 - For Claude free resets, the app reads the sign-in token from `~/.claude/.credentials.json` (or the directory set by `CLAUDE_CONFIG_DIR`). It uses the token over HTTPS to check available resets and to redeem one when you confirm. The token goes only to `api.anthropic.com` and is never saved or logged.
 - AI Usage reads Claude account information and cached usage from `~/.claude.json`. It checks the modification time of the Codex sign-in file to detect account changes. For local Antigravity, it reads the running daemon's descriptor from `~/.gemini/antigravity/daemon`.
 - If you connect a hub, Windows encrypts its management key for your Windows login in `%LOCALAPPDATA%\AIUsage\settings.json`. The app sends the key only to the hub address you set. Plain HTTP is allowed for localhost and Tailscale addresses (`*.ts.net` or `100.64.0.0/10`). Other hosts require HTTPS.
