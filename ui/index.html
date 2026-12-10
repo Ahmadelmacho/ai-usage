@@ -1135,6 +1135,7 @@
     let lastFittedCount = -1;
     let currentZoom = 1.0;
     let zoomToastTimer = null;
+    let shownHubUrl = null;
 
     const COLOR_PRESETS = ['#d97757', '#e6e9ee', '#8c7bd1', '#38bdf8', '#22c55e', '#f5a524', '#ec4899', '#ef4444'];
 
@@ -1720,9 +1721,9 @@
         });
       });
 
-      const urlInput = document.getElementById('hubUrl');
-      if (document.activeElement !== urlInput) {
-        urlInput.value = data.settings.hub_url || '';
+      if (data.settings.hub_url !== shownHubUrl) {
+        shownHubUrl = data.settings.hub_url;
+        document.getElementById('hubUrl').value = shownHubUrl || '';
       }
       const noteEl = document.getElementById('hubNote');
       noteEl.textContent = data.settings.hub_note
@@ -1735,6 +1736,7 @@
     }
 
     function closeSettings() {
+      document.activeElement?.blur();
       openPickerProv = null;
       document.getElementById('settingsBackdrop').classList.remove('open');
     }
