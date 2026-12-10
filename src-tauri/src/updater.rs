@@ -282,6 +282,9 @@ where
             .and_then(Value::as_str)
             .unwrap_or(&display_tag)
             .to_string();
+        if !is_newer(&tag_name, VERSION) {
+            return Err(format!("Already up to date (v{VERSION})"));
+        }
 
         let asset = rel
             .get("assets")
