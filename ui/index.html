@@ -1406,7 +1406,7 @@
         closeHoverCard();
       }
 
-      if (!pickerDragging) {
+      if (!pickerDragging && !document.activeElement?.classList.contains('cp-hex')) {
         renderSettings(data);
       }
 
