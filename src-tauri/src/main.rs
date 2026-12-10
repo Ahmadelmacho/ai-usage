@@ -1000,46 +1000,46 @@ fn reset_tray_color(app: AppHandle, shared: State<Shared>, provider: String) -> 
     set_tray_color(app, shared, provider, def)
 }
 
+fn apply_hub(core: &mut CoreState, url: &str, key: &str) -> bool {
+    core.hub_note = None;
+    if hub_base(url).is_none() {
+        core.hub_note = Some(if hub_unprotected(url) {
+            HUB_HTTP_ERROR.to_string()
+        } else {
+            "The address must start with http:// or https://".to_string()
+        });
+        return false;
+    }
+    if key.is_empty() && core.hub.is_none() {
+        core.hub_note = Some("Paste the hub's management key".to_string());
+        return false;
+    }
+    let locked = if key.is_empty() {
+        Ok(core.prefs.hub_key.clone())
+    } else {
+        win::dpapi_lock(key)
+    };
+    let Ok(enc) = locked else {
+        core.hub_note = Some("Windows couldn't save the key".to_string());
+        return false;
+    };
+    core.prefs.hub_url = url.to_string();
+    core.prefs.hub_key = enc;
+    core.hub = core
+        .prefs
+        .unlocked_hub()
+        .filter(|(u, _)| hub_base(u).is_some());
+    let _ = settings::save(&core.settings_path, &core.prefs);
+    core.hub_note = Some("Saved.".to_string());
+    true
+}
+
 #[tauri::command]
 fn save_hub(app: AppHandle, shared: State<Shared>, url: String, key: String) -> UiPayload {
-    let url = url.trim().to_string();
-    let key = key.trim().to_string();
-    let mut should_refresh = false;
-    {
+    let should_refresh = {
         let mut core = shared.lock().unwrap_or_else(|e| e.into_inner());
-        core.hub_note = None;
-        if hub_base(&url).is_none() {
-            core.hub_note = Some(if hub_unprotected(&url) {
-                HUB_HTTP_ERROR.to_string()
-            } else {
-                "The address must start with http:// or https://".to_string()
-            });
-        } else if key.is_empty() && core.hub.is_none() {
-            core.hub_note = Some("Paste the hub's management key".to_string());
-        } else {
-            let locked = if key.is_empty() {
-                Ok(core.prefs.hub_key.clone())
-            } else {
-                win::dpapi_lock(&key)
-            };
-            match locked {
-                Ok(enc) => {
-                    core.prefs.hub_url = url;
-                    core.prefs.hub_key = enc;
-                    core.hub = core
-                        .prefs
-                        .unlocked_hub()
-                        .filter(|(u, _)| hub_base(u).is_some());
-                    let _ = settings::save(&core.settings_path, &core.prefs);
-                    core.hub_note = Some("Saved.".to_string());
-                    should_refresh = true;
-                }
-                Err(_) => {
-                    core.hub_note = Some("Windows couldn't save the key".to_string());
-                }
-            }
-        }
-    }
+        apply_hub(&mut core, url.trim(), key.trim())
+    };
     emit_and_sync(&app, shared.inner(), false);
     if should_refresh {
         trigger_refresh(&app, shared.inner(), true, None, Some(true));
@@ -1488,6 +1488,28 @@ mod tests {
         st.accounts.truncate(1);
         st.rows = pool(&st.accounts, 0.0);
         assert_eq!(shown(&core), [vec![None]]);
+    }
+
+    #[test]
+    fn a_saved_hub_key_is_only_sent_to_the_hub_it_was_saved_for() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut core = CoreState::new(dir.clone());
+        let saved_a = Some(("https://hub-a.example/management.html".to_string(), "mgmt-key".to_string()));
+
+        assert!(apply_hub(&mut core, "https://hub-a.example", "mgmt-key"));
+        assert!(apply_hub(&mut core, "https://hub-a.example/management.html", ""));
+        assert_eq!(core.hub, saved_a);
+
+        for elsewhere in ["https://hub-b.example", "https://hub-a.example:8443", "http://localhost:8317"] {
+            assert!(!apply_hub(&mut core, elsewhere, ""), "kept the key for {elsewhere}");
+            assert_eq!(core.hub, saved_a);
+            assert_eq!(settings::load(&core.settings_path).hub_url, "https://hub-a.example/management.html");
+        }
+
+        assert!(apply_hub(&mut core, "https://hub-b.example", "other-key"));
+        assert_eq!(core.hub, Some(("https://hub-b.example".into(), "other-key".into())));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
