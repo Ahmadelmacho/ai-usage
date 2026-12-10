@@ -500,6 +500,55 @@ mod tests {
     }
 
     #[test]
+    fn in_app_updater_never_installs_a_release_that_is_not_newer() {
+        use std::io::Write;
+        use std::net::TcpListener;
+        use std::sync::mpsc;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (seen, requests) = mpsc::channel();
+        std::thread::spawn(move || {
+            for mut s in listener.incoming().flatten() {
+                let mut b = [0u8; 4096];
+                let n = s.read(&mut b).unwrap_or(0);
+                let req = String::from_utf8_lossy(&b[..n]).into_owned();
+                let path = req.split_whitespace().nth(1).unwrap_or("").to_string();
+                let body = if path.contains("/releases/") {
+                    serde_json::json!({
+                        "tag_name": format!("v{VERSION}"),
+                        "assets": [{
+                            "name": "AIUsage.zip",
+                            "digest": format!("sha256:{}", "0".repeat(64)),
+                            "browser_download_url": format!("http://127.0.0.1:{port}/dl/AIUsage.zip")
+                        }]
+                    })
+                    .to_string()
+                    .into_bytes()
+                } else {
+                    b"zip bytes".to_vec()
+                };
+                let _ = seen.send(path);
+                let hdr = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = s.write_all(hdr.as_bytes());
+                let _ = s.write_all(&body);
+            }
+        });
+
+        let mut stages = Vec::new();
+        let res = run_in_app_update(None, &format!("http://127.0.0.1:{port}"), |p| {
+            stages.push(p.stage);
+        });
+        let paths: Vec<String> = requests.try_iter().collect();
+        assert_eq!(res, Err(format!("Already up to date (v{VERSION})")));
+        assert_eq!(paths, [format!("/repos/{REPO}/releases/latest")]);
+        assert_eq!(stages, ["fetching", "error"]);
+    }
+
+    #[test]
     fn in_app_updater_rejects_bad_sha256() {
         use std::io::Write;
         use std::net::TcpListener;
