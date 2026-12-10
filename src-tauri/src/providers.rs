@@ -1460,6 +1460,13 @@ pub fn hub_base(raw: &str) -> Option<String> {
     Some(format!("{}://{}{}", u.scheme(), netloc, path))
 }
 
+pub fn same_hub_host(a: &str, b: &str) -> bool {
+    match (hub_parse_url(a), hub_parse_url(b)) {
+        (Some(a), Some(b)) => a.origin() == b.origin(),
+        _ => false,
+    }
+}
+
 pub fn hub_host_display(raw: &str) -> String {
     hub_base(raw)
         .and_then(|b| b.split_once("://").map(|(_, rest)| rest.to_string()))

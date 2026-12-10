@@ -31,7 +31,7 @@ use crate::models::{
 use crate::providers::{
     CLAUDE_SESSION, CODEX_SESSION, HUB_HTTP_ERROR, claude_resets, close_all_sessions,
     fetch_antigravity, fetch_claude_dated, fetch_codex, hub_accounts, hub_base, hub_host_display,
-    hub_unprotected, is_settled, is_spent, now_epoch, outcome_message, use_reset,
+    hub_unprotected, is_settled, is_spent, now_epoch, outcome_message, same_hub_host, use_reset,
 };
 use crate::session::ProbeErr;
 use crate::settings::{Settings, default_tray_color};
@@ -1010,8 +1010,12 @@ fn apply_hub(core: &mut CoreState, url: &str, key: &str) -> bool {
         });
         return false;
     }
-    if key.is_empty() && core.hub.is_none() {
-        core.hub_note = Some("Paste the hub's management key".to_string());
+    if key.is_empty() && !core.hub.as_ref().is_some_and(|(saved, _)| same_hub_host(saved, url)) {
+        core.hub_note = Some(if core.hub.is_none() {
+            "Paste the hub's management key".to_string()
+        } else {
+            "Paste the management key again for this address".to_string()
+        });
         return false;
     }
     let locked = if key.is_empty() {
