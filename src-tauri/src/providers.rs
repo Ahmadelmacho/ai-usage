@@ -1976,7 +1976,16 @@ pub fn hub_accounts(
 pub fn hub_use_reset(hub_url: &str, key: &str, account: &str, reset: &Reset, request_id: &str) -> &'static str {
     let out = hub_spend(hub_url, key, account, reset, request_id).unwrap_or("failed");
     if is_settled(out) {
-        HUB_CACHE.lock().unwrap_or_else(|e| e.into_inner()).at = None;
+        let mut c = HUB_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        c.at = None;
+        if is_spent(out)
+            && let Some(acc) = c
+                .value
+                .get_mut(&reset.provider)
+                .and_then(|list| list.iter_mut().find(|a| a.id.as_deref() == Some(account)))
+        {
+            acc.resets = without_one(&acc.resets, &reset.kind);
+        }
     }
     out
 }
@@ -2055,6 +2064,8 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
 
+    static HUB_TURN: Mutex<()> = Mutex::new(());
+
     fn fake_hub(answer: impl Fn(&str, &Value) -> Value + Send + 'static) -> (String, mpsc::Receiver<(String, Value)>) {
         use std::io::{Read, Write};
         use std::net::TcpListener;
@@ -2107,6 +2118,7 @@ mod tests {
 
     #[test]
     fn hub_accounts_carry_their_own_banked_resets() {
+        let _turn = HUB_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let (url, requests) = fake_hub(|path, req| {
             if path.ends_with("/auth-files") {
                 return json!({ "files": [
@@ -2202,6 +2214,7 @@ mod tests {
 
     #[test]
     fn hub_spends_a_codex_reset_on_the_named_account() {
+        let _turn = HUB_TURN.lock().unwrap_or_else(|e| e.into_inner());
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -2215,6 +2228,9 @@ mod tests {
                 ]});
             }
             let target = req["url"].as_str().unwrap_or("");
+            if target.ends_with("/usage") && req["auth_index"] == 3 && spent.load(Ordering::SeqCst) {
+                return json!({ "status_code": 500, "body": "{}" });
+            }
             upstream(if target.ends_with("/consume") {
                 spent.store(true, Ordering::SeqCst);
                 let nothing = req["data"].as_str().unwrap_or("").contains("key-nothing");
@@ -2248,7 +2264,7 @@ mod tests {
         assert_eq!(banked(true), 1);
         assert_eq!(hub_use_reset(&url, "test-key", "cx-1", &reset, "key-reset"), "reset");
         assert!(consumed.load(Ordering::SeqCst));
-        assert_eq!(banked(false), 0, "a spend makes the next read go back to the hub");
+        assert_eq!(banked(false), 0, "a used reset stays gone when the next read of that account fails");
         assert_eq!(hub_use_reset(&url, "test-key", "cx-1", &reset, "key-nothing"), "nothing");
 
         let consumes: Vec<Value> = api_calls(&requests)
@@ -2265,6 +2281,7 @@ mod tests {
 
     #[test]
     fn hub_spends_a_claude_reset_on_the_named_account() {
+        let _turn = HUB_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let (url, requests) = fake_hub(|path, req| {
             if path.ends_with("/auth-files") {
                 return json!({ "files": [
@@ -2449,6 +2466,7 @@ mod tests {
 
     #[test]
     fn loopback_mock_hub_multi_account_integration() {
+        let _turn = HUB_TURN.lock().unwrap_or_else(|e| e.into_inner());
         use std::io::{Read, Write};
         use std::net::TcpListener;
 
