@@ -1973,6 +1973,83 @@ pub fn hub_accounts(
     Ok((accounts, c.at, error))
 }
 
+pub fn hub_use_reset(url: &str, key: &str, account: &str, reset: &Reset, request_id: &str) -> &'static str {
+    let out = hub_spend(url, key, account, reset, request_id).unwrap_or("failed");
+    if is_settled(out) {
+        HUB_CACHE.lock().unwrap_or_else(|e| e.into_inner()).at = None;
+    }
+    out
+}
+
+fn hub_spend(url: &str, key: &str, account: &str, reset: &Reset, request_id: &str) -> Result<&'static str, ProbeErr> {
+    let Some(base) = hub_base(url) else {
+        return Ok("failed");
+    };
+    if !valid_request_id(request_id) {
+        return Ok("failed");
+    }
+    let (listed, refused) = hub_call(&base, key, "auth-files", None)?;
+    if refused {
+        return Ok("failed");
+    }
+    let Some(f) = listed.get("files").and_then(Value::as_array).and_then(|files| {
+        files.iter().find(|f| {
+            f.get("provider").and_then(Value::as_str) == Some(reset.provider.as_str())
+                && f.get("disabled").and_then(Value::as_bool) != Some(true)
+                && hub_file_id(f).as_deref() == Some(account)
+        })
+    }) else {
+        return Ok("signed_out");
+    };
+    match reset.provider.as_str() {
+        "claude" => {
+            let Some(grant_id) = reset.credit_id.as_deref().filter(|g| valid_grant_id(g)) else {
+                return Ok("failed");
+            };
+            let org = match hub_api(&base, key, f, "GET", &format!("{ANTHROPIC}/api/oauth/profile"), None)? {
+                (Some(401 | 403), _) => return Ok("signed_out"),
+                (Some(200), profile) => profile.and_then(|p| text_opt(p.get("organization")?.get("uuid"))),
+                _ => return Ok("failed"),
+            };
+            let Some(org) = org else {
+                return Ok("signed_out");
+            };
+            let safe_org: String = url::form_urlencoded::byte_serialize(org.as_bytes()).collect();
+            let body = json!({
+                "program": "cedar_ember",
+                "grant_id": grant_id,
+                "request_id": request_id
+            });
+            let reset_url = format!("{ANTHROPIC}/api/organizations/{safe_org}/reset_rate_limits");
+            let (status, answer) = hub_api(&base, key, f, "POST", &reset_url, Some(&body))?;
+            Ok(status
+                .and_then(|s| u16::try_from(s).ok())
+                .map_or("failed", |s| claude_reset_outcome(s, answer.as_ref())))
+        }
+        "codex" => {
+            let mut body = json!({ "redeem_request_id": request_id });
+            if let Some(cid) = reset.credit_id.as_deref() {
+                body["credit_id"] = json!(cid);
+            }
+            let consume_url = format!("{CODEX_WHAM}/rate-limit-reset-credits/consume");
+            let (status, answer) = hub_api(&base, key, f, "POST", &consume_url, Some(&body))?;
+            Ok(match status {
+                Some(401 | 403) => "signed_out",
+                Some(400 | 404 | 409 | 410 | 422) => "refused",
+                Some(200..=299) => match answer.as_ref().and_then(|b| b.get("code")).and_then(Value::as_str) {
+                    Some("reset") => "reset",
+                    Some("nothing_to_reset") => "nothing",
+                    Some("no_credit") => "no_credit",
+                    Some("already_redeemed") => "already",
+                    _ => "failed",
+                },
+                _ => "failed",
+            })
+        }
+        _ => Ok("failed"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2113,6 +2190,123 @@ mod tests {
         assert!(!urls_for(0).is_empty() && urls_for(0).iter().all(|u| u == CLAUDE_USAGE_URL));
         assert!(urls_for(1).iter().any(|u| u.ends_with("/wham/rate-limit-reset-credits")));
         assert!(!urls_for(2).is_empty() && urls_for(2).iter().all(|u| u.ends_with("/wham/usage")));
+    }
+
+    fn api_calls(requests: &mpsc::Receiver<(String, Value)>) -> Vec<Value> {
+        requests
+            .try_iter()
+            .filter(|(path, _)| path.ends_with("/api-call"))
+            .map(|(_, body)| body)
+            .collect()
+    }
+
+    #[test]
+    fn hub_spends_a_codex_reset_on_the_named_account() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let consumed = Arc::new(AtomicBool::new(false));
+        let spent = consumed.clone();
+        let (url, requests) = fake_hub(move |path, req| {
+            if path.ends_with("/auth-files") {
+                return json!({ "files": [
+                    { "id": "cx-other", "provider": "codex", "auth_index": 7 },
+                    { "id": "cx-1", "provider": "codex", "auth_index": 3 }
+                ]});
+            }
+            let target = req["url"].as_str().unwrap_or("");
+            upstream(if target.ends_with("/consume") {
+                spent.store(true, Ordering::SeqCst);
+                let nothing = req["data"].as_str().unwrap_or("").contains("key-nothing");
+                json!({ "code": if nothing { "nothing_to_reset" } else { "reset" }, "windows_reset": 1 })
+            } else if target.ends_with("/rate-limit-reset-credits") {
+                json!({ "credits": [{ "id": "c1", "status": "available", "title": "Full reset" }], "available_count": 1 })
+            } else {
+                json!({
+                    "rate_limit": {
+                        "primary_window": { "used_percent": 5.0, "limit_window_seconds": 18000, "reset_at": 1900000000 }
+                    },
+                    "rate_limit_reset_credits": { "available_count": if spent.load(Ordering::SeqCst) { 0 } else { 1 } }
+                })
+            })
+        });
+        let banked = |force: bool| -> u32 {
+            let (accounts, _, _) = hub_accounts(&url, "test-key", "codex", force).expect("codex accounts");
+            let mine = accounts.iter().find(|a| a.id.as_deref() == Some("cx-1")).expect("cx-1 listed");
+            mine.resets.iter().map(|r| r.count).sum()
+        };
+        let reset = Reset {
+            provider: "codex".into(),
+            kind: "codex".into(),
+            label: "Full reset".into(),
+            description: String::new(),
+            count: 1,
+            expires_at: None,
+            credit_id: None,
+        };
+
+        assert_eq!(banked(true), 1);
+        assert_eq!(hub_use_reset(&url, "test-key", "cx-1", &reset, "key-reset"), "reset");
+        assert!(consumed.load(Ordering::SeqCst));
+        assert_eq!(banked(false), 0, "a spend makes the next read go back to the hub");
+        assert_eq!(hub_use_reset(&url, "test-key", "cx-1", &reset, "key-nothing"), "nothing");
+
+        let consumes: Vec<Value> = api_calls(&requests)
+            .into_iter()
+            .filter(|c| c["url"].as_str().is_some_and(|u| u.ends_with("/consume")))
+            .collect();
+        assert_eq!(consumes.len(), 2);
+        assert_eq!(consumes[0]["auth_index"], 3);
+        assert_eq!(consumes[0]["method"], "POST");
+        assert_eq!(consumes[0]["url"], "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume");
+        let data: Value = serde_json::from_str(consumes[0]["data"].as_str().unwrap()).unwrap();
+        assert_eq!(data, json!({ "redeem_request_id": "key-reset" }));
+    }
+
+    #[test]
+    fn hub_spends_a_claude_reset_on_the_named_account() {
+        let (url, requests) = fake_hub(|path, req| {
+            if path.ends_with("/auth-files") {
+                return json!({ "files": [
+                    { "id": "cl-other", "provider": "claude", "auth_index": 9 },
+                    { "id": "cl-1", "provider": "claude", "auth_index": 4 }
+                ]});
+            }
+            if req["url"].as_str().is_some_and(|u| u.ends_with("/api/oauth/profile")) {
+                return upstream(json!({ "organization": { "uuid": "org-uuid-1" } }));
+            }
+            upstream(json!({ "result": "reset" }))
+        });
+        let reset = Reset {
+            provider: "claude".into(),
+            kind: "full".into(),
+            label: "Full reset".into(),
+            description: String::new(),
+            count: 1,
+            expires_at: None,
+            credit_id: Some("grant_a".into()),
+        };
+
+        assert_eq!(hub_use_reset(&url, "test-key", "cl-1", &reset, "key-claude"), "reset");
+
+        let calls = api_calls(&requests);
+        let seen: Vec<(&str, &str)> = calls
+            .iter()
+            .map(|c| (c["method"].as_str().unwrap_or(""), c["url"].as_str().unwrap_or("")))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("GET", "https://api.anthropic.com/api/oauth/profile"),
+                ("POST", "https://api.anthropic.com/api/organizations/org-uuid-1/reset_rate_limits")
+            ]
+        );
+        assert!(calls.iter().all(|c| c["auth_index"] == 4));
+        let data: Value = serde_json::from_str(calls[1]["data"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            data,
+            json!({ "program": "cedar_ember", "grant_id": "grant_a", "request_id": "key-claude" })
+        );
     }
 
     #[test]

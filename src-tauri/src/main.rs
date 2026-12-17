@@ -31,7 +31,8 @@ use crate::models::{
 use crate::providers::{
     CLAUDE_SESSION, CODEX_SESSION, HUB_HTTP_ERROR, claude_resets, close_all_sessions,
     fetch_antigravity, fetch_claude_dated, fetch_codex, hub_accounts, hub_base, hub_host_display,
-    hub_unprotected, is_settled, is_spent, now_epoch, outcome_message, same_hub_host, use_reset,
+    hub_unprotected, hub_use_reset, is_settled, is_spent, now_epoch, outcome_message, same_hub_host,
+    use_reset,
 };
 use crate::session::ProbeErr;
 use crate::settings::{Settings, default_tray_color};
@@ -45,6 +46,8 @@ const MAX_BACKOFF_SECS: f64 = 300.0;
 const UPDATE_FIRST_SECS: u64 = 60;
 const UPDATE_EVERY_SECS: u64 = 12 * 3600;
 const IDLE_DESTROY_SECS: u64 = 60;
+
+type SpendTarget = (String, Option<String>, String);
 
 #[derive(Default)]
 struct Sched {
@@ -69,7 +72,7 @@ struct CoreState {
     check_note: Option<String>,
     spending: Option<String>,
     reset_notes: HashMap<String, String>,
-    spend_keys: HashMap<(String, String), (String, Option<String>)>,
+    spend_keys: HashMap<SpendTarget, (String, Option<String>)>,
     recheck: HashSet<String>,
     tray_sig: HashMap<String, (bool, String, String, String, String)>,
     last_cache_sig: String,
@@ -859,8 +862,15 @@ fn run_provider_check(app: &AppHandle, shared: &Shared, p: &str, force: bool) {
                     sent_at,
                     resets,
                     who,
-                    accounts,
+                    mut accounts,
                 } => {
+                    if skip_resets {
+                        for a in &mut accounts {
+                            if let Some(old) = st.accounts.iter().find(|o| o.id.is_some() && o.id == a.id) {
+                                a.resets = old.resets.clone();
+                            }
+                        }
+                    }
                     let ts = numbers_time(st, &rows, sent_at, now);
                     st.rows = rows;
                     st.checked_at = Some(ts);
@@ -1086,16 +1096,27 @@ fn remove_hub(app: AppHandle, shared: State<Shared>) -> UiPayload {
 }
 
 #[tauri::command]
-fn use_reset_cmd(app: AppHandle, shared: State<Shared>, provider: String, kind: String) {
+fn use_reset_cmd(
+    app: AppHandle,
+    shared: State<Shared>,
+    provider: String,
+    kind: String,
+    account: Option<String>,
+) {
     let job = {
         let mut core = shared.lock().unwrap_or_else(|e| e.into_inner());
         if core.spending.is_some() {
             return;
         }
+        let hub = core.hub.clone().filter(|_| account.is_some());
+        if account.is_some() && hub.is_none() {
+            return;
+        }
         let Some(r) = core
             .states
-            .get(&provider)
-            .and_then(|st| st.resets.iter().find(|r| r.kind == kind))
+            .get_mut(&provider)
+            .and_then(|st| st.resets_mut(account.as_deref()))
+            .and_then(|list| list.iter().find(|r| r.kind == kind))
             .cloned()
         else {
             return;
@@ -1103,12 +1124,12 @@ fn use_reset_cmd(app: AppHandle, shared: State<Shared>, provider: String, kind: 
         core.spending = Some(provider.clone());
         let (key, credit) = core
             .spend_keys
-            .get(&(provider.clone(), kind.clone()))
+            .get(&(provider.clone(), account.clone(), kind.clone()))
             .cloned()
             .unwrap_or_else(|| (uuid::Uuid::new_v4().simple().to_string(), r.credit_id.clone()));
         let mut r_use = r;
         r_use.credit_id = credit;
-        (r_use, key)
+        (r_use, key, account, hub)
     };
 
     emit_and_sync(&app, shared.inner(), false);
@@ -1116,8 +1137,11 @@ fn use_reset_cmd(app: AppHandle, shared: State<Shared>, provider: String, kind: 
     let app_c = app.clone();
     let shared_c = shared.inner().clone();
     std::thread::spawn(move || {
-        let (reset, key) = job;
-        let outcome = use_reset(&reset, &key);
+        let (reset, key, account, hub) = job;
+        let outcome = match hub.as_ref().zip(account.as_ref()) {
+            Some(((url, hub_key), id)) => hub_use_reset(url, hub_key, id, &reset, &key),
+            None => use_reset(&reset, &key),
+        };
         let p = reset.provider.clone();
         let kind = reset.kind.clone();
         let msg = outcome_message(outcome).to_string();
@@ -1125,20 +1149,20 @@ fn use_reset_cmd(app: AppHandle, shared: State<Shared>, provider: String, kind: 
         {
             let mut core = shared_c.lock().unwrap_or_else(|e| e.into_inner());
             core.spending = None;
-            let retry = core
-                .spend_keys
-                .get(&(p.clone(), kind.clone()))
-                .is_some_and(|(k, _)| k == &key);
+            let spend = (p.clone(), account.clone(), kind.clone());
+            let retry = core.spend_keys.get(&spend).is_some_and(|(k, _)| k == &key);
             if is_settled(outcome) || (outcome == "refused" && !retry) {
-                core.spend_keys.remove(&(p.clone(), kind.clone()));
+                core.spend_keys.remove(&spend);
             } else {
-                core.spend_keys
-                    .insert((p.clone(), kind.clone()), (key, reset.credit_id.clone()));
+                core.spend_keys.insert(spend, (key, reset.credit_id.clone()));
             }
             if is_spent(outcome)
-                && let Some(st) = core.states.get_mut(&p)
+                && let Some(list) = core
+                    .states
+                    .get_mut(&p)
+                    .and_then(|st| st.resets_mut(account.as_deref()))
             {
-                st.resets = without_one(&st.resets, &kind);
+                *list = without_one(list, &kind);
             }
             core.reset_notes.insert(p.clone(), msg.clone());
             if core.sched.get(&p).is_some_and(|s| s.busy) {

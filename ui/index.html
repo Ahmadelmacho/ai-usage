@@ -1303,7 +1303,7 @@
               : '';
             const barsHtml = row.bars.map((bar, idx) => {
               const barKey = `${prov.id}:${row.key}:${idx}`;
-              cardLookup.set(barKey, { card: bar.card, fullName: prov.full_name });
+              cardLookup.set(barKey, { card: bar.card, fullName: prov.full_name, initials: bar.initials });
               const showChip = (bar.countdown || bar.banked > 0) && row.bars.length <= 2;
               let chipInner = '';
               if (showChip) {
@@ -1494,7 +1494,7 @@
           const c = m.credits[Number(btn.dataset.creditIdx)];
           if (!c) return;
           closeHoverCard();
-          openConfirmReset(m.prov, entry.fullName, c);
+          openConfirmReset(m.prov, entry.fullName, c, entry.initials);
         };
       });
 
@@ -1774,12 +1774,13 @@
 
     // ---------- Reset confirmation modal ----------
 
-    function openConfirmReset(provider, fullName, credit) {
-      pendingReset = { provider, kind: credit.kind };
+    function openConfirmReset(provider, fullName, credit, initials) {
+      pendingReset = { provider, kind: credit.kind, account: credit.account ?? null };
       const left = `${credit.count} ${credit.count === 1 ? 'reset' : 'resets'} of this kind left`;
+      const target = initials ? `${fullName} (${initials})` : fullName;
       document.getElementById('confirmTitle').textContent = `Use a ${credit.label}?`;
       document.getElementById('confirmBody').textContent =
-        `Use one ${credit.label} for ${fullName}?\n\n${left}.\n${credit.description}\n\nThis can't be undone.`;
+        `Use one ${credit.label} for ${target}?\n\n${left}.\n${credit.description}\n\nThis can't be undone.`;
       document.getElementById('confirmBackdrop').classList.add('open');
     }
 
@@ -1796,7 +1797,7 @@
       const job = pendingReset;
       closeConfirmReset();
       if (job) {
-        await invoke?.('use_reset_cmd', { provider: job.provider, kind: job.kind });
+        await invoke?.('use_reset_cmd', { provider: job.provider, kind: job.kind, account: job.account });
       }
     };
 

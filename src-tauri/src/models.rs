@@ -115,6 +115,17 @@ impl ProviderState {
             && self.error.is_none()
             && self.accounts.is_empty()
     }
+
+    pub fn resets_mut(&mut self, account: Option<&str>) -> Option<&mut Vec<Reset>> {
+        match account {
+            None => Some(&mut self.resets),
+            Some(id) => self
+                .accounts
+                .iter_mut()
+                .find(|a| a.id.as_deref() == Some(id))
+                .map(|a| &mut a.resets),
+        }
+    }
 }
 
 pub fn load_cache(path: &Path) -> HashMap<String, ProviderState> {
