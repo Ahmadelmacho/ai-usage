@@ -26,6 +26,7 @@ use crate::win::{self, CREATE_NO_WINDOW};
 const ANTHROPIC: &str = "https://api.anthropic.com";
 const CLAUDE_USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1";
 const CLAUDE_READ_SECS: f64 = 300.0;
+const CODEX_WHAM: &str = "https://chatgpt.com/backend-api/wham";
 
 const HUB_READ_SECS: f64 = 300.0;
 const HUB_AGAIN_SECS: f64 = 10.0;
@@ -646,8 +647,11 @@ pub fn parse_codex_resets(result: &Value) -> Vec<Reset> {
     else {
         return vec![];
     };
-    let available: Vec<&Value> = summary
-        .get("credits")
+    vec![codex_reset(count, summary.get("credits"), |c| num_opt(c.get("expiresAt")))]
+}
+
+fn codex_reset(count: u32, credits: Option<&Value>, expiry: impl Fn(&Value) -> Option<f64>) -> Reset {
+    let available: Vec<&Value> = credits
         .and_then(Value::as_array)
         .map(|arr| {
             arr.iter()
@@ -657,7 +661,7 @@ pub fn parse_codex_resets(result: &Value) -> Vec<Reset> {
         .unwrap_or_default();
     let expires_at = available
         .iter()
-        .filter_map(|c| num_opt(c.get("expiresAt")))
+        .filter_map(|c| expiry(c))
         .fold(None, |acc: Option<f64>, t| {
             Some(acc.map_or(t, |cur| cur.min(t)))
         });
@@ -668,7 +672,7 @@ pub fn parse_codex_resets(result: &Value) -> Vec<Reset> {
     let description = first
         .and_then(|c| text_opt(c.get("description")))
         .unwrap_or_else(|| "Refills your Codex limits.".to_string());
-    vec![Reset {
+    Reset {
         provider: "codex".into(),
         kind: "codex".into(),
         label,
@@ -676,7 +680,7 @@ pub fn parse_codex_resets(result: &Value) -> Vec<Reset> {
         count,
         expires_at,
         credit_id: None,
-    }]
+    }
 }
 
 pub fn fetch_codex() -> Result<(Vec<Row>, Vec<Reset>, Option<Who>), ProbeErr> {
@@ -1326,10 +1330,17 @@ fn use_claude_reset(grant_id: &str, request_id: &str) -> &'static str {
         return "failed";
     };
     match got {
-        None | Some((401 | 403, _)) => "signed_out",
-        Some((429, _)) => "rate_limited",
-        Some((400 | 404 | 410 | 422, _)) => "refused",
-        Some((200, Some(b))) => match b.get("result").and_then(Value::as_str) {
+        None => "signed_out",
+        Some((status, answer)) => claude_reset_outcome(status, answer.as_ref()),
+    }
+}
+
+fn claude_reset_outcome(status: u16, answer: Option<&Value>) -> &'static str {
+    match (status, answer) {
+        (401 | 403, _) => "signed_out",
+        (429, _) => "rate_limited",
+        (400 | 404 | 410 | 422, _) => "refused",
+        (200, Some(b)) => match b.get("result").and_then(Value::as_str) {
             Some("reset") => "reset",
             Some("not_limited") => "nothing",
             Some("already_used") => "already",
@@ -1667,38 +1678,67 @@ fn hub_antigravity_account(base: &str, key: &str, f: &Value) -> Result<Account, 
     ))
 }
 
+fn hub_file_id(f: &Value) -> Option<String> {
+    text_opt(f.get("id")).or_else(|| text_opt(f.get("name")))
+}
+
+fn hub_headers(f: &Value) -> Value {
+    let mut header = serde_json::Map::new();
+    header.insert("Authorization".into(), json!("Bearer $TOKEN$"));
+    header.insert("Content-Type".into(), json!("application/json"));
+    if f.get("provider").and_then(Value::as_str) == Some("claude") {
+        let ver = claude_version().unwrap_or_else(|| "2.1.280".into());
+        header.insert("anthropic-beta".into(), json!("oauth-2025-04-20"));
+        header.insert("User-Agent".into(), json!(format!("claude-cli/{ver} (external, cli)")));
+    } else {
+        header.insert("OpenAI-Beta".into(), json!("codex-1"));
+        header.insert("Originator".into(), json!("Codex Desktop"));
+        if let Some(cid) = f
+            .get("id_token")
+            .filter(|v| v.is_object())
+            .and_then(|t| text_opt(t.get("chatgpt_account_id")))
+        {
+            header.insert("Chatgpt-Account-Id".into(), json!(cid));
+        }
+    }
+    Value::Object(header)
+}
+
+fn hub_api(
+    base: &str,
+    key: &str,
+    f: &Value,
+    method: &str,
+    url: &str,
+    data: Option<&Value>,
+) -> Result<(Option<u64>, Option<Value>), ProbeErr> {
+    let mut req = json!({
+        "auth_index": f.get("auth_index"),
+        "method": method,
+        "url": url,
+        "header": hub_headers(f),
+    });
+    if let Some(d) = data {
+        req["data"] = json!(d.to_string());
+    }
+    let (answer, refused) = hub_call(base, key, "api-call", Some(&req))?;
+    if refused {
+        return Err(ProbeErr::Failed("the hub refused the management key".into()));
+    }
+    Ok((answer.get("status_code").and_then(Value::as_u64), hub_parse_body(&answer)))
+}
+
 fn hub_account(base: &str, key: &str, provider: &str, f: &Value) -> Result<Account, ProbeErr> {
     if provider == "antigravity" {
         return hub_antigravity_account(base, key, f);
     }
     let token = f.get("id_token").filter(|v| v.is_object());
-    let mut header = serde_json::Map::new();
-    header.insert("Authorization".into(), json!("Bearer $TOKEN$"));
-    header.insert("Content-Type".into(), json!("application/json"));
     let target_url = if provider == "claude" {
-        let ver = claude_version().unwrap_or_else(|| "2.1.280".into());
-        header.insert("anthropic-beta".into(), json!("oauth-2025-04-20"));
-        header.insert("User-Agent".into(), json!(format!("claude-cli/{ver} (external, cli)")));
         format!("{ANTHROPIC}/api/oauth/usage")
     } else {
-        header.insert("OpenAI-Beta".into(), json!("codex-1"));
-        header.insert("Originator".into(), json!("Codex Desktop"));
-        if let Some(cid) = token.and_then(|t| text_opt(t.get("chatgpt_account_id"))) {
-            header.insert("Chatgpt-Account-Id".into(), json!(cid));
-        }
-        "https://chatgpt.com/backend-api/wham/usage".to_string()
+        format!("{CODEX_WHAM}/usage")
     };
-    let req = json!({
-        "auth_index": f.get("auth_index"),
-        "method": "GET",
-        "url": target_url,
-        "header": Value::Object(header),
-    });
-    let (answer, refused) = hub_call(base, key, "api-call", Some(&req))?;
-    if refused {
-        return Err(ProbeErr::Failed("the hub refused the management key".into()));
-    }
-    let status = answer.get("status_code").and_then(Value::as_u64);
+    let (status, body) = hub_api(base, key, f, "GET", &target_url, None)?;
     if status != Some(200) {
         let said = status.map(|s| s.to_string()).unwrap_or_else(|| "nothing".into());
         let who = match provider {
@@ -1708,7 +1748,7 @@ fn hub_account(base: &str, key: &str, provider: &str, f: &Value) -> Result<Accou
         };
         return Err(ProbeErr::Failed(format!("{who} answered {said} through the hub")));
     }
-    let Some(body) = hub_parse_body(&answer) else {
+    let Some(body) = body else {
         return Err(ProbeErr::Failed("the hub answer was not understood".into()));
     };
     if provider == "claude" {
@@ -1850,7 +1890,7 @@ pub fn hub_accounts(
                 let ts_now = now_epoch();
                 for (f, res) in files.iter().zip(results) {
                     let prov = f.get("provider").and_then(Value::as_str).unwrap_or("").to_string();
-                    let fid = text_opt(f.get("id")).or_else(|| text_opt(f.get("name")));
+                    let fid = hub_file_id(f);
                     match res {
                         Ok(mut acct) => {
                             acct.id = fid;
