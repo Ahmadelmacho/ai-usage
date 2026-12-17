@@ -385,7 +385,12 @@ pub fn tooltip(name: &str, state: &ProviderState, now: f64, update_tag: Option<&
     if let Some(tag) = update_tag {
         lines.push(format!("Update available: {tag}"));
     }
-    let n: u32 = state.resets.iter().map(|r| r.count).sum();
+    let n: u32 = state
+        .resets
+        .iter()
+        .chain(state.accounts.iter().flat_map(|a| &a.resets))
+        .map(|r| r.count)
+        .sum();
     if n > 0 {
         lines.push(format!("{n} free reset{}", if n > 1 { "s" } else { "" }));
     }

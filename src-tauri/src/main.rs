@@ -152,6 +152,7 @@ struct UiCredit {
     label: String,
     description: String,
     count: u32,
+    account: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -226,11 +227,13 @@ struct UiPayload {
     open_settings: bool,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_card(
     prov: &str,
     row: &Row,
     who: Option<&Who>,
     resets: &[Reset],
+    account: Option<&str>,
     now: f64,
     host: &str,
     busy: bool,
@@ -276,6 +279,7 @@ fn build_card(
                 label: r.label.clone(),
                 description: r.description.clone(),
                 count: r.count,
+                account: account.map(str::to_string),
             }
         })
         .collect();
@@ -368,9 +372,18 @@ fn build_payload(core: &CoreState) -> UiPayload {
                                 has_reset: own.resets_at.is_some(),
                                 pace_frac: time_left_frac(own, now),
                                 countdown: countdown(own, now),
-                                banked: 0,
+                                banked: acc.resets.iter().map(|r| r.count).sum(),
                                 initials: who.get(i).cloned(),
-                                card: build_card(p, own, acc.who.as_ref(), &[], now, h, false),
+                                card: build_card(
+                                    p,
+                                    own,
+                                    acc.who.as_ref(),
+                                    &acc.resets,
+                                    acc.id.as_deref(),
+                                    now,
+                                    h,
+                                    spending_this,
+                                ),
                             })
                         })
                         .collect()
@@ -389,6 +402,7 @@ fn build_payload(core: &CoreState) -> UiPayload {
                             row,
                             st.account.as_ref(),
                             &st.resets,
+                            None,
                             now,
                             &core.host,
                             spending_this,
@@ -1493,6 +1507,55 @@ mod tests {
         st.accounts.truncate(1);
         st.rows = pool(&st.accounts, 0.0);
         assert_eq!(shown(&core), [vec![None]]);
+    }
+
+    #[test]
+    fn hub_bars_carry_each_accounts_banked_resets() {
+        let mut core = CoreState::new(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+        let reset = |kind: &str, count: u32| Reset {
+            provider: "claude".into(),
+            kind: kind.into(),
+            label: format!("{kind} reset"),
+            description: String::new(),
+            count,
+            expires_at: None,
+            credit_id: Some(format!("grant_{kind}")),
+        };
+        let acc = |id: &str, email: &str, resets: Vec<Reset>| Account {
+            rows: vec![Row {
+                key: "five_hour".into(),
+                label: "Session".into(),
+                used: 10.0,
+                resets_at: None,
+                window_mins: Some(300),
+            }],
+            who: Some(Who {
+                email: Some(email.into()),
+                plan: None,
+            }),
+            id: Some(id.into()),
+            resets,
+        };
+        let accounts = vec![
+            acc("cl-1", "hana@example.com", vec![reset("full", 2), reset("fable", 1)]),
+            acc("cl-2", "omar@work.example", vec![]),
+        ];
+        let st = core.states.get_mut("claude").unwrap();
+        st.rows = pool(&accounts, 0.0);
+        st.accounts = accounts;
+
+        let payload = build_payload(&core);
+        let shown = payload.providers[0].rows[0]
+            .bars
+            .iter()
+            .map(|b| {
+                let credits: Vec<_> = b.card.credits.iter().map(|c| (c.kind.clone(), c.account.clone())).collect();
+                (b.banked, credits)
+            })
+            .collect::<Vec<_>>();
+        let on_first = |kind: &str| (kind.to_string(), Some("cl-1".to_string()));
+        assert_eq!(shown, [(3, vec![on_first("full"), on_first("fable")]), (0, vec![])]);
+        assert!(tooltip(full_name("claude"), &core.states["claude"], 0.0, None).contains("3 free resets"));
     }
 
     #[test]
