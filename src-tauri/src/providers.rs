@@ -1973,16 +1973,16 @@ pub fn hub_accounts(
     Ok((accounts, c.at, error))
 }
 
-pub fn hub_use_reset(url: &str, key: &str, account: &str, reset: &Reset, request_id: &str) -> &'static str {
-    let out = hub_spend(url, key, account, reset, request_id).unwrap_or("failed");
+pub fn hub_use_reset(hub_url: &str, key: &str, account: &str, reset: &Reset, request_id: &str) -> &'static str {
+    let out = hub_spend(hub_url, key, account, reset, request_id).unwrap_or("failed");
     if is_settled(out) {
         HUB_CACHE.lock().unwrap_or_else(|e| e.into_inner()).at = None;
     }
     out
 }
 
-fn hub_spend(url: &str, key: &str, account: &str, reset: &Reset, request_id: &str) -> Result<&'static str, ProbeErr> {
-    let Some(base) = hub_base(url) else {
+fn hub_spend(hub_url: &str, key: &str, account: &str, reset: &Reset, request_id: &str) -> Result<&'static str, ProbeErr> {
+    let Some(base) = hub_base(hub_url) else {
         return Ok("failed");
     };
     if !valid_request_id(request_id) {
