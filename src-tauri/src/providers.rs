@@ -1668,6 +1668,7 @@ fn hub_antigravity_account(base: &str, key: &str, f: &Value) -> Result<Account, 
                         plan,
                     }),
                     id: None,
+                    resets: vec![],
                 });
             }
             Err(e) => last_err = Some(e.message().to_string()),
@@ -1734,7 +1735,7 @@ fn hub_account(base: &str, key: &str, provider: &str, f: &Value) -> Result<Accou
     }
     let token = f.get("id_token").filter(|v| v.is_object());
     let target_url = if provider == "claude" {
-        format!("{ANTHROPIC}/api/oauth/usage")
+        CLAUDE_USAGE_URL.to_string()
     } else {
         format!("{CODEX_WHAM}/usage")
     };
@@ -1759,6 +1760,10 @@ fn hub_account(base: &str, key: &str, provider: &str, f: &Value) -> Result<Accou
                 plan: None,
             }),
             id: None,
+            resets: body
+                .get("cedar_ember")
+                .map(|b| parse_claude_resets(b, now_epoch()))
+                .unwrap_or_default(),
         })
     } else {
         let plan = [
@@ -1777,8 +1782,33 @@ fn hub_account(base: &str, key: &str, provider: &str, f: &Value) -> Result<Accou
                 plan,
             }),
             id: None,
+            resets: hub_codex_resets(base, key, f, &body),
         })
     }
+}
+
+fn hub_codex_resets(base: &str, key: &str, f: &Value, usage: &Value) -> Vec<Reset> {
+    let count_of = |v: &Value| {
+        v.get("available_count")
+            .and_then(Value::as_u64)
+            .and_then(|c| u32::try_from(c).ok())
+    };
+    let Some(listed) = usage
+        .get("rate_limit_reset_credits")
+        .and_then(count_of)
+        .filter(|&c| c >= 1)
+    else {
+        return vec![];
+    };
+    let details = match hub_api(base, key, f, "GET", &format!("{CODEX_WHAM}/rate-limit-reset-credits"), None) {
+        Ok((Some(200), Some(d))) => d,
+        _ => Value::Null,
+    };
+    let count = count_of(&details).unwrap_or(listed);
+    if count == 0 {
+        return vec![];
+    }
+    vec![codex_reset(count, details.get("credits"), |c| iso_to_epoch(c.get("expires_at")))]
 }
 
 struct HubCache {
@@ -1946,6 +1976,144 @@ pub fn hub_accounts(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc;
+
+    fn fake_hub(answer: impl Fn(&str, &Value) -> Value + Send + 'static) -> (String, mpsc::Receiver<(String, Value)>) {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind fake hub");
+        let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let (seen, requests) = mpsc::channel();
+        std::thread::spawn(move || {
+            for mut s in listener.incoming().flatten() {
+                let mut raw = Vec::new();
+                let mut buf = [0u8; 4096];
+                let (head, body) = loop {
+                    let n = s.read(&mut buf).unwrap_or(0);
+                    raw.extend_from_slice(&buf[..n]);
+                    let Some(end) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
+                        if n == 0 {
+                            break (String::new(), Value::Null);
+                        }
+                        continue;
+                    };
+                    let head = String::from_utf8_lossy(&raw[..end]).to_lowercase();
+                    let len = head
+                        .lines()
+                        .find_map(|l| l.strip_prefix("content-length:"))
+                        .and_then(|v| v.trim().parse::<usize>().ok())
+                        .unwrap_or(0);
+                    if raw.len() >= end + 4 + len || n == 0 {
+                        let body = raw.get(end + 4..end + 4 + len).unwrap_or_default();
+                        break (head, serde_json::from_slice(body).unwrap_or(Value::Null));
+                    }
+                };
+                let path = head.split_whitespace().nth(1).unwrap_or("").to_string();
+                let reply = answer(&path, &body).to_string();
+                let _ = seen.send((path, body));
+                let _ = s.write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                        reply.len()
+                    )
+                    .as_bytes(),
+                );
+            }
+        });
+        (url, requests)
+    }
+
+    fn upstream(body: Value) -> Value {
+        json!({ "status_code": 200, "body": body.to_string() })
+    }
+
+    #[test]
+    fn hub_accounts_carry_their_own_banked_resets() {
+        let (url, requests) = fake_hub(|path, req| {
+            if path.ends_with("/auth-files") {
+                return json!({ "files": [
+                    { "id": "cl-1", "provider": "claude", "auth_index": 0, "email": "one@example.com" },
+                    { "id": "cx-1", "provider": "codex", "auth_index": 1, "email": "two@example.com" },
+                    { "id": "cx-2", "provider": "codex", "auth_index": 2, "email": "three@example.com" }
+                ]});
+            }
+            let target = req["url"].as_str().unwrap_or("");
+            upstream(match req["auth_index"].as_u64() {
+                Some(0) => json!({
+                    "five_hour": { "utilization": 10.0, "resets_at": "2035-01-01T00:00:00Z" },
+                    "cedar_ember": {
+                        "eligible": true,
+                        "next_grant_id": "grant_a",
+                        "grants": [{
+                            "id": "grant_a", "type": "full", "resets_left": 2,
+                            "paused": false, "usable_now": true, "ends_at": "2035-01-01T00:00:00Z"
+                        }]
+                    }
+                }),
+                Some(1) if target.ends_with("/rate-limit-reset-credits") => json!({
+                    "credits": [
+                        { "id": "old", "status": "redeemed", "expires_at": "2034-01-01T00:00:00Z", "title": "Used reset" },
+                        {
+                            "id": "c1", "reset_type": "codex_rate_limits", "status": "available",
+                            "granted_at": "2034-12-01T00:00:00Z", "expires_at": "2035-01-02T00:00:00Z",
+                            "title": "Full reset", "description": "Clears your Codex limits."
+                        }
+                    ],
+                    "available_count": 1,
+                    "total_earned_count": 0
+                }),
+                i => json!({
+                    "rate_limit": {
+                        "primary_window": { "used_percent": 5.0, "limit_window_seconds": 18000, "reset_at": 1900000000 }
+                    },
+                    "rate_limit_reset_credits": {
+                        "available_count": if i == Some(1) { 1 } else { 0 },
+                        "applicable_available_count": 0
+                    }
+                }),
+            })
+        });
+
+        let (claude, _, err) = hub_accounts(&url, "test-key", "claude", true).expect("claude accounts");
+        assert!(err.is_none());
+        let (codex, _, err) = hub_accounts(&url, "test-key", "codex", false).expect("codex accounts");
+        assert!(err.is_none());
+
+        assert_eq!(claude.len(), 1);
+        assert_eq!(claude[0].resets.len(), 1);
+        assert_eq!(claude[0].resets[0].kind, "full");
+        assert_eq!(claude[0].resets[0].count, 2);
+        assert_eq!(claude[0].resets[0].credit_id.as_deref(), Some("grant_a"));
+
+        assert_eq!(codex.len(), 2);
+        assert_eq!(codex[0].id.as_deref(), Some("cx-1"));
+        assert_eq!(
+            codex[0].resets,
+            [Reset {
+                provider: "codex".into(),
+                kind: "codex".into(),
+                label: "Full reset".into(),
+                description: "Clears your Codex limits.".into(),
+                count: 1,
+                expires_at: Some(2_051_308_800.0),
+                credit_id: None,
+            }]
+        );
+        assert!(codex[1].resets.is_empty());
+
+        let calls: Vec<Value> = requests.try_iter().map(|(_, body)| body).collect();
+        let urls_for = |index: u64| -> Vec<String> {
+            calls
+                .iter()
+                .filter(|c| c["auth_index"].as_u64() == Some(index))
+                .filter_map(|c| c["url"].as_str().map(str::to_string))
+                .collect()
+        };
+        assert!(!urls_for(0).is_empty() && urls_for(0).iter().all(|u| u == CLAUDE_USAGE_URL));
+        assert!(urls_for(1).iter().any(|u| u.ends_with("/wham/rate-limit-reset-credits")));
+        assert!(!urls_for(2).is_empty() && urls_for(2).iter().all(|u| u.ends_with("/wham/usage")));
+    }
 
     #[test]
     fn hub_url_security_policy() {

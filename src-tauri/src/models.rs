@@ -68,6 +68,7 @@ pub struct Account {
     pub rows: Vec<Row>,
     pub who: Option<Who>,
     pub id: Option<String>,
+    pub resets: Vec<Reset>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -565,6 +566,7 @@ mod tests {
                 plan: Some("Claude Max Subscription".into()),
             }),
             id: Some(id.into()),
+            resets: vec![],
         };
         let got = badges(&[
             acc("1", Some("amy@mail.example")),
@@ -604,6 +606,7 @@ mod tests {
             rows: vec![],
             who: None,
             id: None,
+            resets: vec![],
         };
         assert_eq!(badges(&[no_who.clone(), no_who]), ["1", "2"]);
         assert!(badges(&[]).is_empty());
@@ -637,6 +640,7 @@ mod tests {
             }],
             who: None,
             id: Some("1".into()),
+            resets: vec![],
         };
         let a2 = Account {
             rows: vec![Row {
@@ -648,6 +652,7 @@ mod tests {
             }],
             who: None,
             id: Some("2".into()),
+            resets: vec![],
         };
         let pooled = pool(&[a1, a2], 1000.0);
         assert_eq!(pooled.len(), 1);

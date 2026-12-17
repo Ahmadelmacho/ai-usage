@@ -1465,6 +1465,7 @@ mod tests {
                 plan: None,
             }),
             id: None,
+            resets: vec![],
         };
         let shown = |core: &CoreState| -> Vec<Vec<Option<String>>> {
             build_payload(core).providers[0]
