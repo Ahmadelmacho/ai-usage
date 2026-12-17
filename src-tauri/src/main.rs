@@ -1562,7 +1562,7 @@ mod tests {
         };
         let accounts = vec![
             acc("cl-1", "hana@example.com", vec![reset("full", 2), reset("fable", 1)]),
-            acc("cl-2", "omar@work.example", vec![]),
+            acc("cl-2", "omar@example.com", vec![]),
         ];
         let st = core.states.get_mut("claude").unwrap();
         st.rows = pool(&accounts, 0.0);
