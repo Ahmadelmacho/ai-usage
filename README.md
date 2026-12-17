@@ -45,7 +45,7 @@ Each number is the percentage of a plan limit you have left. An orange **94** me
 
 - **Check your reset time.** Click a tray number to open the usage window. Claude shows the five-hour limit in the tray when available and uses the weekly limit otherwise. The window shows the other limits your provider reports.
 - **See if you're on pace.** The marker on each timed bar shows where you'd be if you spread your usage evenly until reset. Hover over a bar for the countdown and account details.
-- **Use a free reset.** If your local Claude or Codex account has a reset credit, you can redeem it from the bar. The app asks you to confirm first.
+- **Use a free reset.** When a Claude or Codex account has a banked reset credit, its bar shows a ticket with the count. Hover over the bar and click **Use reset**. This works for your local login and for each hub account. The app asks you to confirm first.
 - **Make the numbers easier to read.** Pick a color for each provider, choose a light or dark theme, or match Windows. Hold `Ctrl` and scroll to zoom the window.
 
 <table>
@@ -99,7 +99,7 @@ AI Usage normally checks local limits every five seconds and hub accounts every 
 <summary><b>Privacy &amp; what it reads</b></summary>
 
 - Account email and plan details stay in memory. The window hides your email until you click to reveal it. When a hub has two or more accounts for one provider, each bar shows a short badge from that account's email: the first character of the name and the first of the domain. Accounts that would share a badge get a letter and a number.
-- For Claude free resets, the app reads the sign-in token from `~/.claude/.credentials.json` (or the directory set by `CLAUDE_CONFIG_DIR`). It uses the token over HTTPS to check available resets and to redeem one when you confirm. The token goes only to `api.anthropic.com` and is never saved or logged.
+- For Claude free resets, the app reads the sign-in token from `~/.claude/.credentials.json` (or the directory set by `CLAUDE_CONFIG_DIR`). It uses the token over HTTPS to check available resets and to redeem one when you confirm. The token goes only to `api.anthropic.com` and is never saved or logged. For hub accounts, AI Usage never sees the account's token. It asks the hub to make the same calls, and the hub adds the token.
 - AI Usage reads Claude account information and cached usage from `~/.claude.json`. It checks the modification time of the Codex sign-in file to detect account changes. For local Antigravity, it reads the running daemon's descriptor from `~/.gemini/antigravity/daemon`.
 - If you connect a hub, Windows encrypts its management key for your Windows login in `%LOCALAPPDATA%\AIUsage\settings.json`. The app sends the key only to the hub address you set. Plain HTTP is allowed for localhost and Tailscale addresses (`*.ts.net` or `100.64.0.0/10`). Other hosts require HTTPS.
 - The usage cache in `%LOCALAPPDATA%\AIUsage\last.json` holds the last readings and reset information. It excludes account emails and sign-in credentials.
@@ -114,7 +114,7 @@ AI Usage is a native Windows app built with Rust and Tauri v2. Like [T3 Code](ht
 - **Claude Code** reads plan limits with `get_usage` in a `claude -p --input-format stream-json` session. Free resets use Anthropic's usage and reset endpoints.
 - **Codex** uses `codex app-server` and its `account/rateLimits/read`, `account/read`, and `account/rateLimitResetCredit/consume` methods.
 - **Antigravity** reads quota and account details from the local daemon over loopback, or through the optional hub. Antigravity stays hidden if you don't use it.
-- **CLIProxyAPI** lists accounts through `GET /v0/management/auth-files` and reads their usage in parallel through `POST /v0/management/api-call`.
+- **CLIProxyAPI** lists accounts through `GET /v0/management/auth-files` and reads their usage in parallel through `POST /v0/management/api-call`. The same endpoint checks and redeems each account's free resets: Anthropic's usage, profile and reset endpoints for Claude, and ChatGPT's `wham/rate-limit-reset-credits` endpoints for Codex.
 
 </details>
 
